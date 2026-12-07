@@ -6,8 +6,8 @@ import * as AuthContext from '../AuthContext';
 const mockFetch = vi.fn<typeof fetch>();
 const mockUseAuth = vi.mocked(AuthContext.useAuth);
 
-function jsonResponse(body: unknown, ok = true): Response {
-  return { ok, json: async () => body } as Response;
+function jsonResponse(body: unknown, ok = true, status = ok ? 200 : 500): Response {
+  return { ok, status, json: async () => body } as Response;
 }
 
 // AuthContextのモック
@@ -73,12 +73,12 @@ describe('History Component', () => {
   });
 
   it('shows error message when fetch fails', async () => {
-    mockFetch.mockResolvedValue(jsonResponse({}, false));
+    mockFetch.mockResolvedValue(jsonResponse({}, false, 500));
 
     render(<History onBack={mockOnBack} onSelectDetail={mockOnSelectDetail} />);
 
     await waitFor(() => {
-      expect(screen.getByText('履歴の取得に失敗しました')).toBeInTheDocument();
+      expect(screen.getByText('通信エラー (HTTP 500)')).toBeInTheDocument();
     });
   });
 });

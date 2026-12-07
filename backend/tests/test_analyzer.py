@@ -225,5 +225,3 @@ def test_accumulation_penalty_applied_before_integration(mock_price_df, mock_mac
     )
     if not acc.stopped and len(acc.triggered_conditions) < 3:
         assert acc.is_reliable is False
-
-\n

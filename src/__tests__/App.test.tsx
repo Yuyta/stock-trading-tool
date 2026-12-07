@@ -33,20 +33,20 @@ describe('App Component', () => {
     mockFetch.mockResolvedValue(jsonResponse({ status: 'ok' }));
   });
 
-  it('renders correctly and shows health status', async () => {
+  it('renders correctly and shows basic mode when the health check succeeds', async () => {
     render(<App />);
     
     expect(screen.getByText('TradeAlgo Pro')).toBeInTheDocument();
     
     // ヘルスチェックの確認
     await waitFor(() => {
-      expect(screen.getByText('API未設定')).toBeInTheDocument();
+      expect(screen.getByText('基本モード')).toBeInTheDocument();
     });
   });
 
   it('updates symbol input on change', () => {
     render(<App />);
-    const input = screen.getByPlaceholderText('例: Sony, 7203, AAPL');
+    const input = screen.getByPlaceholderText('例: 7203, Sony, AAPL, NVDA');
     fireEvent.change(input, { target: { value: 'AAPL' } });
     expect((input as HTMLInputElement).value).toBe('AAPL');
   });
@@ -71,7 +71,7 @@ describe('App Component', () => {
     });
 
     render(<App />);
-    const input = screen.getByPlaceholderText('例: Sony, 7203, AAPL');
+    const input = screen.getByPlaceholderText('例: 7203, Sony, AAPL, NVDA');
     fireEvent.change(input, { target: { value: 'AAPL' } });
     
     const analyzeButton = screen.getByText('自動判定を開始');

@@ -24,6 +24,7 @@ from services.analysis.macro import analyze_macro
 from services.analysis.qualitative import score_qualitative
 from services.analysis.risk import build_risk_info
 from services.analysis.technical import analyze_technical
+from services.analysis.utils import clamp
 
 logger = logging.getLogger(__name__)
 

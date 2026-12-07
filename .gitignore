@@ -15,5 +15,3 @@ backend/.coverage
 coverage.xml
 .pytest_cache/
 *.tsbuildinfo
-
-\n
