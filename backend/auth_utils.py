@@ -1,43 +1,141 @@
-import os
+import hmac
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional, Dict, Any
+
 import bcrypt
-from datetime import datetime, timedelta
-from typing import Optional
-from jose import JWTError, jwt
+import jwt
+from fastapi import Response
+from jwt import PyJWTError
 
-# Secret key for JWT. For production, use environment variables.
-SECRET_KEY = os.environ.get("JWT_SECRET")
-if not SECRET_KEY:
-    # Renderなどのデプロイ環境では必須とする
-    if os.environ.get("RENDER") or os.environ.get("VERCEL"):
-        raise RuntimeError("CRITICAL SECURITY ERROR: JWT_SECRET environment variable must be set in production.")
-    SECRET_KEY = "dev-secret-key-change-this-in-production"
+from config import (
+    ACCESS_COOKIE_NAME,
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    COOKIE_SAMESITE,
+    COOKIE_SECURE,
+    CSRF_COOKIE_NAME,
+    JWT_ALGORITHM,
+    JWT_SECRET,
+)
 
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+# ユーザーが存在しない場合でもタイミング差を減らすためのダミーハッシュ
+DUMMY_PASSWORD_HASH = bcrypt.hashpw(b"dummy-timing-guard-password", bcrypt.gensalt()).decode("utf-8")
 
-def verify_password(plain_password: str, hashed_password: str):
-    # plain_password.encode('utf-8') を使用してバイトに変換する
-    return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
 
-def get_password_hash(password: str):
-    # bcrypt.hashpw はバイトを受け取る
-    salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
-    return hashed.decode('utf-8')
-
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
-    to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return encoded_jwt
-
-def decode_access_token(token: str):
+def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    except ValueError:
+        return False
+
+
+def verify_dummy_password(plain_password: str) -> None:
+    try:
+        bcrypt.checkpw(plain_password.encode("utf-8"), DUMMY_PASSWORD_HASH.encode("utf-8"))
+    except ValueError:
+        pass
+
+
+def get_password_hash(password: str) -> str:
+    password_bytes = password.encode("utf-8")
+    if len(password_bytes) > 72:
+        raise ValueError("パスワードはUTF-8で72バイト以内にしてください")
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password_bytes, salt)
+    return hashed.decode("utf-8")
+
+
+def create_access_token(
+    user_id: str,
+    token_version: int,
+    username: Optional[str] = None,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta if expires_delta else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    to_encode: Dict[str, Any] = {
+        "sub": str(user_id),
+        "tv": int(token_version),
+        "jti": str(uuid.uuid4()),
+        "type": "access",
+        "iat": now,
+        "exp": expire,
+    }
+    if username:
+        to_encode["usr"] = username
+    return jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "sub", "tv", "type"]},
+        )
+        if payload.get("type") != "access":
+            return None
         return payload
-    except JWTError:
+    except PyJWTError:
         return None
+
+
+def generate_csrf_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def verify_csrf_token(cookie_token: Optional[str], header_token: Optional[str]) -> bool:
+    if not cookie_token or not header_token:
+        return False
+    return hmac.compare_digest(cookie_token, header_token)
+
+
+def set_auth_cookies(response: Response, access_token: str, csrf_token: str) -> None:
+    max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    response.set_cookie(
+        key=ACCESS_COOKIE_NAME,
+        value=access_token,
+        max_age=max_age,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+        path="/",
+    )
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=csrf_token,
+        max_age=max_age,
+        httponly=False,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+        path="/",
+    )
+
+
+def set_csrf_cookie(response: Response, csrf_token: str) -> None:
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=csrf_token,
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=False,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+        path="/",
+    )
+
+
+def clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie(
+        key=ACCESS_COOKIE_NAME,
+        path="/",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+    )
+    response.delete_cookie(
+        key=CSRF_COOKIE_NAME,
+        path="/",
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+    )

@@ -8,7 +8,7 @@ requests
 pydantic
 sqlalchemy
 bcrypt
-python-jose[cryptography]
+pyjwt[crypto]
 python-multipart
 psycopg2-binary
 pytest

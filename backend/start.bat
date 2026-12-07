@@ -1,19 +1,23 @@
 @echo off
-echo === Stock Analyzer Backend Setup ===
+cd /d "%~dp0"
+echo === TradeAlgo Pro Backend ===
 echo.
-echo [1/3] Creating Python virtual environment...
-python -m venv .venv
+
+where uv >nul 2>nul
 if errorlevel 1 (
-    echo ERROR: Python not found. Please install Python 3.10+
+    echo ERROR: uv is not installed. Install it from https://docs.astral.sh/uv/
     pause
     exit /b 1
 )
 
-echo [2/3] Installing dependencies...
-call .venv\Scripts\activate.bat
-pip install -r requirements.txt
+echo [1/2] Syncing backend dependencies...
+uv sync --extra test
+if errorlevel 1 (
+    echo ERROR: Dependency sync failed.
+    pause
+    exit /b 1
+)
 
-echo [3/3] Starting backend server...
-uvicorn main:app --reload --port 8000
-
+echo [2/2] Starting API server...
+uv run uvicorn main:app --reload --port 8000
 pause

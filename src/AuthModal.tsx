@@ -1,78 +1,87 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { LogIn, UserPlus, X, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { apiFetch } from './api/client';
 import { useAuth } from './AuthContext';
-import { LogIn, UserPlus, X, RefreshCw, AlertCircle } from 'lucide-react';
+import { User } from './types';
 
 interface AuthModalProps {
   onClose: () => void;
+  onSuccessMessage?: (msg: string) => void;
 }
 
-const API_BASE = (import.meta.env.VITE_API_URL as string) || '';
-
-export function AuthModal({ onClose }: AuthModalProps) {
+export function AuthModal({ onClose, onSuccessMessage }: AuthModalProps) {
   const { login: setAuth } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
-
-    const endpoint = isLogin ? '/api/login' : '/api/signup';
-    const payload = { username, password };
+    setInfoMsg(null);
 
     try {
-      const resp = await fetch(`${API_BASE}${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!resp.ok) {
-        const data = await resp.json();
-        throw new Error(data.detail || (isLogin ? 'ログインに失敗しました' : 'サインアップに失敗しました'));
-      }
-
       if (isLogin) {
-        const { access_token } = await resp.json();
-        // Get user info after login
-        const meResp = await fetch(`${API_BASE}/api/me`, {
-          headers: { 'Authorization': `Bearer ${access_token}` }
+        const data = await apiFetch<{ message: string; user: User }>('/api/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
         });
-        const user = await meResp.json();
-        setAuth(access_token, user);
+        setAuth(data.user);
+        onSuccessMessage?.(`${data.user.username} としてログインしました`);
         onClose();
       } else {
-        // After signup, switch to login
+        await apiFetch<User>('/api/signup', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        });
         setIsLogin(true);
-        alert('サインアップが完了しました。ログインしてください。');
+        setPassword('');
+        setInfoMsg('アカウントを作成しました。続けてログインしてください。');
       }
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'エラーが発生しました');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'エラーが発生しました');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="settings-modal auth-modal animate-slide-in">
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-panel glass-panel auth-modal animate-slide-in" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div className="header-title">
-            {isLogin ? <LogIn size={20} /> : <UserPlus size={20} />}
-            <span>{isLogin ? 'ログイン' : 'サインアップ'}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            {isLogin ? <LogIn size={20} style={{ color: 'var(--accent-primary)' }} /> : <UserPlus size={20} style={{ color: 'var(--accent-primary)' }} />}
+            <span>{isLogin ? 'ログイン' : '新規アカウント作成'}</span>
           </div>
-          <button className="close-button" onClick={onClose}><X size={20} /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="閉じる">
+            <X size={20} />
+          </button>
         </div>
 
         <form onSubmit={handleSubmit} className="modal-body">
           {error && (
-            <div className="alert-box danger" style={{ marginBottom: '1rem' }}>
+            <div className="alert-box danger">
               <AlertCircle size={16} />
               <span>{error}</span>
+            </div>
+          )}
+
+          {infoMsg && (
+            <div className="alert-box success">
+              <CheckCircle2 size={16} />
+              <span>{infoMsg}</span>
             </div>
           )}
 
@@ -83,7 +92,10 @@ export function AuthModal({ onClose }: AuthModalProps) {
               className="input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              placeholder={isLogin ? 'ユーザー名' : '半角英数字・_・-（3〜32文字）'}
               required
+              minLength={isLogin ? 1 : 3}
+              maxLength={32}
               autoComplete="username"
             />
           </div>
@@ -95,36 +107,61 @@ export function AuthModal({ onClose }: AuthModalProps) {
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              placeholder={isLogin ? 'パスワード' : '8文字以上（英字と数字を含む）'}
               required
-              autoComplete={isLogin ? "current-password" : "new-password"}
+              minLength={isLogin ? 1 : 8}
+              maxLength={72}
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
             />
+            {!isLogin && (
+              <span className="input-hint">
+                安全のため8文字以上、英字と数字をそれぞれ1文字以上含めてください。
+              </span>
+            )}
           </div>
 
-          <button
-            type="submit"
-            className="button"
-            disabled={isLoading}
-            style={{ width: '100%', marginTop: '1rem' }}
-          >
+          <button type="submit" className="button" disabled={isLoading} style={{ width: '100%' }}>
             {isLoading ? (
-              <><RefreshCw size={20} className="spin" /> 実行中...</>
+              <>
+                <RefreshCw size={18} className="spin" /> 実行中...
+              </>
+            ) : isLogin ? (
+              'ログイン'
             ) : (
-              isLogin ? 'ログイン' : 'アカウント作成'
+              'アカウント作成'
             )}
           </button>
 
-          <div style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+          <div style={{ textAlign: 'center', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
             {isLogin ? (
               <>
                 アカウントをお持ちでないですか？{' '}
-                <button type="button" className="text-button" onClick={() => setIsLogin(false)} style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setIsLogin(false);
+                    setError(null);
+                    setInfoMsg(null);
+                  }}
+                  style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}
+                >
                   新規登録
                 </button>
               </>
             ) : (
               <>
                 既にアカウントをお持ちですか？{' '}
-                <button type="button" className="text-button" onClick={() => setIsLogin(true)} style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setIsLogin(true);
+                    setError(null);
+                    setInfoMsg(null);
+                  }}
+                  style={{ color: 'var(--accent-primary)', textDecoration: 'underline' }}
+                >
                   ログイン
                 </button>
               </>

@@ -1,78 +1,59 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { useState, useEffect, useCallback, ReactNode } from 'react';
 import { User, AuthState } from './types';
+import { apiFetch } from './api/client';
+import { AuthContext } from './hooks/useAuth';
 
-interface AuthContextType extends AuthState {
-  login: (token: string, user: User) => void;
-  logout: () => void;
-  setUser: (user: User | null) => void;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-const TOKEN_KEY = 'stock_analyzer_token';
-const API_BASE = (import.meta.env.VITE_API_URL as string) || '';
+// AuthContext からの既存 import を保ち、Provider と hook を同じ公開元にする。
+// eslint-disable-next-line react-refresh/only-export-components
+export { useAuth } from './hooks/useAuth';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     user: null,
-    token: localStorage.getItem(TOKEN_KEY),
     isLoading: true,
   });
 
   useEffect(() => {
-    const initAuth = async () => {
-      if (!state.token) {
-        setState(prev => ({ ...prev, isLoading: false }));
-        return;
-      }
+    // 旧バージョンの localStorage 平文JWTが残っていればセキュリティのため削除
+    try {
+      localStorage.removeItem('stock_analyzer_token');
+    } catch {
+      // ignore storage errors
+    }
 
+    const initAuth = async () => {
       try {
-        const resp = await fetch(`${API_BASE}/api/me`, {
-          headers: {
-            'Authorization': `Bearer ${state.token}`
-          }
-        });
-        if (resp.ok) {
-          const user = await resp.json();
-          setState(prev => ({ ...prev, user, isLoading: false }));
-        } else {
-          // Token expired or invalid
-          logout();
-        }
-      } catch (e) {
-        console.error('Auth initialization failed', e);
-        setState(prev => ({ ...prev, isLoading: false }));
+        const user = await apiFetch<User>('/api/me');
+        setState({ user, isLoading: false });
+      } catch {
+        setState({ user: null, isLoading: false });
       }
     };
 
     initAuth();
-  }, [state.token]);
+  }, []);
 
-  const login = (token: string, user: User) => {
-    localStorage.setItem(TOKEN_KEY, token);
-    setState({ token, user, isLoading: false });
-  };
+  const login = useCallback((user: User) => {
+    setState({ user, isLoading: false });
+  }, []);
 
-  const logout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    setState({ token: null, user: null, isLoading: false });
-  };
+  const logout = useCallback(async () => {
+    try {
+      await apiFetch('/api/logout', { method: 'POST', requireCsrf: true });
+    } catch {
+      // セッション期限切れ等でもクライアント側状態はクリア
+    } finally {
+      setState({ user: null, isLoading: false });
+    }
+  }, []);
 
-  const setUser = (user: User | null) => {
-    setState(prev => ({ ...prev, user }));
-  };
+  const setUser = useCallback((user: User | null) => {
+    setState((prev) => ({ ...prev, user }));
+  }, []);
 
   return (
     <AuthContext.Provider value={{ ...state, login, logout, setUser }}>
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
 }

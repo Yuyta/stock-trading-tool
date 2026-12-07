@@ -1,28 +1,57 @@
-from pydantic import BaseModel
-from typing import Optional, List
-from datetime import datetime
+import json
+import re
 import uuid
+from datetime import datetime
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+_USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9.\-^=]{1,15}$")
 
 
 class UserBase(BaseModel):
-    username: str
+    username: str = Field(..., min_length=3, max_length=32)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not _USERNAME_RE.match(cleaned):
+            raise ValueError("ユーザー名は3〜32文字の半角英数字・ハイフン・アンダースコアのみ使用できます")
+        return cleaned
 
 
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(..., min_length=8, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("パスワードは72バイト以内にしてください")
+        if not re.search(r"[A-Za-z]", v) or not re.search(r"\d", v):
+            raise ValueError("パスワードは英字と数字の両方を1文字以上含める必要があります")
+        return v
 
 
 class UserLogin(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class UserOut(UserBase):
     id: uuid.UUID
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AuthResponse(BaseModel):
+    message: str
+    user: UserOut
+    token_type: str = "bearer"
 
 
 class Token(BaseModel):
@@ -35,16 +64,38 @@ class TokenData(BaseModel):
 
 
 class AnalyzeRequest(BaseModel):
-    symbol: str
-    timeframe: str = "1d"
-    trade_style: str = "swing"  # "swing" (中長期) | "day" (デイトレ) | "long_hold" (長期保有・配当)
-    jquants_refresh_token: Optional[str] = None
-    gemini_api_key: Optional[str] = None
+    symbol: str = Field(..., min_length=1, max_length=15)
+    timeframe: Literal["1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h", "1d", "1wk", "1mo"] = "1d"
+    trade_style: Literal["long_hold", "swing", "day"] = "swing"
+    jquants_refresh_token: Optional[str] = Field(default=None, max_length=512)
+    gemini_api_key: Optional[str] = Field(default=None, max_length=512)
     is_jp_stock: bool = False
+
+    @field_validator("symbol")
+    @classmethod
+    def validate_symbol(cls, v: str) -> str:
+        cleaned = v.strip().upper()
+        if not _SYMBOL_RE.match(cleaned):
+            raise ValueError("銘柄コードの形式が不正です（半角英数字および . - ^ = のみ15文字以内）")
+        return cleaned
+
+    @field_validator("jquants_refresh_token", "gemini_api_key")
+    @classmethod
+    def clean_secret_input(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if any(ch in cleaned for ch in ("\r", "\n")):
+            raise ValueError("APIキーに改行文字を含めることはできません")
+        return cleaned
+
 
 class ChartDataPoint(BaseModel):
     time: str
     price: float
+    volume: Optional[float] = None
     # 可視化用指標 (Overlay)
     ema9: Optional[float] = None
     ema20: Optional[float] = None
@@ -75,12 +126,23 @@ class MacroResult(BaseModel):
 class FundamentalResult(BaseModel):
     growth_score: float = 0
     valuation_score: float = 0
+    future_score: float = 0  # 将来性・財務健全性スコア (長期保有で重視)
     sub_total: float = 0
-    max_score: float = 50  # adjusts by data source
+    max_score: float = 50  # adjusts by data source and style
     op_income_growth_avg: Optional[float] = None
     per: Optional[float] = None
+    forward_per: Optional[float] = None
     pbr: Optional[float] = None
     roe: Optional[float] = None
+    # 将来性・財務健全性メトリクス
+    revenue_growth: Optional[float] = None
+    operating_margin: Optional[float] = None
+    earnings_growth: Optional[float] = None
+    debt_to_equity: Optional[float] = None
+    current_ratio: Optional[float] = None
+    free_cash_flow: Optional[float] = None
+    analyst_upside_pct: Optional[float] = None
+    future_outlook: Optional[str] = None
     data_source: str = "yfinance"  # "J-Quants" | "yfinance" | "取得不可"
     reasons: List[str] = []
 
@@ -119,10 +181,13 @@ class QualitativeResult(BaseModel):
 class IncomeResult(BaseModel):
     score: float = 0
     max_score: float = 30
-    dividend_yield: Optional[float] = None      # 配当利回り (%)
-    five_year_avg_yield: Optional[float] = None # 5年平均配当利回り (%)
-    payout_ratio: Optional[float] = None        # 配当性向 (%)
-    graham_number: Optional[float] = None       # グレアム指数 (PER × PBR)
+    dividend_yield: Optional[float] = None       # 配当利回り (%)
+    five_year_avg_yield: Optional[float] = None  # 5年平均配当利回り (%)
+    payout_ratio: Optional[float] = None         # 配当性向 (%)
+    graham_number: Optional[float] = None        # グレアム指数 (PER × PBR)
+    fcf_dividend_coverage: Optional[float] = None  # FCF / 年間配当支払額
+    dividend_streak_years: Optional[int] = None    # 減配なし継続年数 (直近)
+    dividend_cut_recent: Optional[bool] = None     # 直近の減配有無
     data_source: str = "yfinance"
     reasons: List[str] = []
 
@@ -143,7 +208,7 @@ class AccumulationResult(BaseModel):
     confidence: Optional[float] = None  # 確信度 (%) = 発火条件数 / 有効条件数
     signal_label: Optional[str] = None  # モード別閾値に基づくラベル
     stopped: bool = False               # ストッパー発動でスコア無効化されたか
-    
+
     # 個別要素のスコア（各要素のウェイト適用後の値）
     divergence_score: float = 0
     sector_gap_score: float = 0
@@ -151,21 +216,21 @@ class AccumulationResult(BaseModel):
     volume_trend_score: float = 0
     early_trend_score: float = 0
     value_growth_score: float = 0
-    
+
     # ボーナス
     combo_bonus: float = 0
-    
-    # 発火条件一覧（要素単位: "ダイバージェンス", "ボラ収縮" 等）
+
+    # 発火条件一覧
     triggered_conditions: List[str] = []
     # ストッパーで除外された理由
     stoppers: List[str] = []
     reasons: List[str] = []
-    
+
     # 信頼性・分析用フラグ
-    is_reliable: bool = True     # 3項目以上のヒット
-    has_funda: bool = False      # ファンダ系項目の有無
-    has_supply: bool = False     # 需給系項目の有無
-    score_momentum: float = 0    # 前日比スコア変化 (推定)
+    is_reliable: bool = True
+    has_funda: bool = False
+    has_supply: bool = False
+    score_momentum: float = 0
 
 
 class AnalysisResult(BaseModel):
@@ -174,23 +239,27 @@ class AnalysisResult(BaseModel):
     signal: str
     trade_style: str
     total_score: Optional[float] = None
-    max_score: float = 100  # actual max based on available APIs
-    analysis_mode: str = "基本モード"  # "フルモード" | "標準モード" | "基本モード"
+    max_score: float = 100
+    normalized_score: Optional[float] = None  # 0-100% 換算スコア
+    data_completeness_pct: Optional[float] = None  # 利用可能な分析データの充実度
+    analysis_mode: str = "基本モード"
     macro: MacroResult
     fundamental: Optional[FundamentalResult] = None
     technical: Optional[TechnicalResult] = None
     qualitative: Optional[QualitativeResult] = None
     income: Optional[IncomeResult] = None
-    accumulation: Optional[AccumulationResult] = None  # Layer 6
+    accumulation: Optional[AccumulationResult] = None
     risk: Optional[RiskInfo] = None
     chart_data: List[ChartDataPoint] = []
     error: Optional[str] = None
 
-    # 統合判定用追加フィールド
-    l3_l6_divergence: bool = False  # L3とL6の大きな乖離
-    is_near_earnings: bool = False  # 決算間近フラグ
-    sector_flow_match: Optional[bool] = None # セクター資金流入一致
-    reliability_rating: str = "normal" # high, normal, low
+    # 統合判定用・UI要約用追加フィールド
+    summary_points: List[str] = []
+    future_outlook_label: Optional[str] = None
+    l3_l6_divergence: bool = False
+    is_near_earnings: bool = False
+    sector_flow_match: Optional[bool] = None
+    reliability_rating: str = "normal"
     prev_signal: Optional[str] = None
 
 
@@ -200,18 +269,31 @@ class SearchResult(BaseModel):
     exchange: Optional[str] = None
     type: Optional[str] = None
 
+
 class SearchResponse(BaseModel):
     results: List[SearchResult]
 
+
 class HistoryCreate(BaseModel):
-    symbol: str
-    symbol_name: Optional[str] = None
-    trade_style: str
-    signal: str
+    symbol: str = Field(..., min_length=1, max_length=32)
+    symbol_name: Optional[str] = Field(default=None, max_length=200)
+    trade_style: Literal["long_hold", "swing", "day"]
+    signal: str = Field(..., min_length=1, max_length=64)
     total_score: Optional[float] = None
-    max_score: float
-    analysis_mode: str
-    result_json: str  # JSON string of AnalysisResult
+    max_score: float = Field(..., ge=0, le=1000)
+    analysis_mode: str = Field(..., min_length=1, max_length=64)
+    result_json: str = Field(..., min_length=2, max_length=1_000_000)
+
+    @field_validator("result_json")
+    @classmethod
+    def validate_result_json(cls, v: str) -> str:
+        try:
+            parsed = json.loads(v)
+        except json.JSONDecodeError as exc:
+            raise ValueError("result_json は有効なJSON形式である必要があります") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("result_json はJSONオブジェクトである必要があります")
+        return v
 
 
 class HistoryOut(BaseModel):
@@ -227,5 +309,4 @@ class HistoryOut(BaseModel):
     result_json: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

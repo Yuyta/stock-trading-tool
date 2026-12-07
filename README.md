@@ -83,10 +83,8 @@ TradeAlgo Pro は以下の 5 つの詳細レイヤーで銘柄を多角的に評
 ### 1. バックエンドの準備
 ```bash
 cd backend
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn main:app --reload
+uv sync --extra test
+uv run uvicorn main:app --reload
 ```
 
 ### 2. フロントエンドの準備
@@ -113,10 +111,12 @@ npm run dev
 ### 1. バックエンドのデプロイ (Render)
 1. [Render](https://render.com/) で **New > Web Service** を作成。
 2. **Root Directory**: `backend` に設定。
-3. **Build Command**: `pip install -r requirements.txt`
-4. **Environment Variables**:
+3. **Build Command**: `uv sync --frozen --no-dev`
+4. **Start Command**: `uv run --frozen uvicorn main:app --host 0.0.0.0 --port $PORT`
+5. **Environment Variables**:
    - `DATABASE_URL`: Supabase の接続先 URI
-   - `CORS_ORIGINS`: Vercel のデプロイ先 URL (例: `https://your-app.vercel.app`)
+   - `CORS_ORIGINS`: 許可するフロントエンド URL をカンマ区切りで指定（完全一致。Vercel の各本番・Preview URL を列挙）
+   - `JWT_SECRET`: Render の生成値を使用。`CORS_ORIGIN_REGEX` は Cookie 認証のため使用しません。
 
 ### 2. フロントエンドのデプロイ (Vercel)
 1. [Vercel](https://vercel.com/) にリポジトリを接続。
@@ -126,7 +126,7 @@ npm run dev
 ---
 
 ## セキュリティとAPIキー
-Gemini API キーおよび J-Quants トークンは、アプリ内の **設定（Settings）** からユーザーがそれぞれ入力します。これらのキーは**ユーザーのブラウザ (localStorage)** にのみ保存され、各分析リクエストの際にヘッダーとして送信されます。サーバー側での永続的な保存は行われません。
+Gemini API キーおよび J-Quants トークンは、アプリ内の **設定（Settings）** から入力します。初期設定ではブラウザーの `sessionStorage` に保存し、タブを閉じると消去します。明示的に「このブラウザにキーを記憶する」を選んだ場合のみ `localStorage` に保存します。キーは分析リクエストの HTTPS 本文で API へ送信し、サーバー側では永続保存しません。ログイン JWT は `HttpOnly` Cookie で管理します。
 
 ---
 

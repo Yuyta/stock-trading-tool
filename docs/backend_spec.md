@@ -74,17 +74,16 @@ backend/
 * フロントエンドとのインターフェースとなるPydanticモデル。
 * `AnalysisResult` にはチャートデータから各レイヤーの詳細スコアまで全てが含まれます。
 
-### 7. `requirements.txt`
-* APIサーバー (`fastapi`, `uvicorn`)
-* データ処理・解析 (`pandas`, `numpy`)
-* 外部連携 (`yfinance`, `requests`, `google-generativeai`)
-* などのパッケージ依存関係を定義しています。
+### 7. `pyproject.toml` / `uv.lock`
+* `pyproject.toml` に本番依存とテスト用 optional dependency を定義します。
+* `uv.lock` に再現可能な解決結果を記録し、ローカル・CI・Render で `uv` を使います。
+* `requirements.txt` は互換用途として残しています。
 
 ### 8. `start.bat`
-* Windows環境向けに、仮想環境の作成、依存関係のインストール、APIサーバーの起動を自動化するスクリプトです。
+* Windows環境向けに、`uv sync --extra test` と `uv run uvicorn ...` による依存同期・API起動を自動化します。
 
 ## 🧪 ユニットテスト
 * **フレームワーク**: `pytest`
-* **テスト実行**: `pytest backend/tests`
+* **テスト実行** (`backend/` から): `uv sync --extra test` の後、`uv run --frozen python -m pytest tests`
 * **テスト対象**: `analyzer.py` のロジック, `main.py` のエンドポイント
 * **CI/CD**: GitHub Actions (`.github/workflows/test.yml`) でプッシュ時に自動実行

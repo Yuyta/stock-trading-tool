@@ -3,10 +3,20 @@ services:
     name: trade-algo-pro-api
     runtime: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    buildCommand: uv sync --frozen --no-dev
+    startCommand: uv run --frozen uvicorn main:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
       - key: CORS_ORIGINS
-        value: "*" # 本番デプロイ後は Vercel のドメイン (https://xxx.vercel.app) に限定してください
+        sync: false # 許可する本番・Preview の完全一致URLをカンマ区切りで設定
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none # フロントとAPIが同一ドメイン/プロキシ経由の場合は lax に変更可
+      - key: TRUSTED_PROXY_COUNT
+        value: "1"
       - key: DATABASE_URL
         sync: false # Supabase の接続文字列を手動で設定
