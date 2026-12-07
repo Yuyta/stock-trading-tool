@@ -3,6 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import App from '../App';
 import * as AuthContext from '../AuthContext';
 
+const mockFetch = vi.fn<typeof fetch>();
+const mockUseAuth = vi.mocked(AuthContext.useAuth);
+
+function jsonResponse(body: unknown, ok = true): Response {
+  return { ok, json: async () => body } as Response;
+}
+
 // AuthContextのモック
 vi.mock('../AuthContext', () => ({
   useAuth: vi.fn(),
@@ -10,21 +17,20 @@ vi.mock('../AuthContext', () => ({
 }));
 
 // Fetchのモック
-global.fetch = vi.fn();
+global.fetch = mockFetch;
 
 describe('App Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (AuthContext.useAuth as any).mockReturnValue({
+    mockUseAuth.mockReturnValue({
       user: null,
-      token: null,
-      logout: vi.fn(),
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn().mockResolvedValue(undefined),
+      setUser: vi.fn(),
     });
 
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => ({ status: 'ok' }),
-    });
+    mockFetch.mockResolvedValue(jsonResponse({ status: 'ok' }));
   });
 
   it('renders correctly and shows health status', async () => {
@@ -57,17 +63,11 @@ describe('App Component', () => {
       chart_data: [],
     };
 
-    (global.fetch as any).mockImplementation((url: string) => {
-      if (url.includes('/api/analyze')) {
-        return Promise.resolve({
-          ok: true,
-          json: async () => mockResult,
-        });
+    mockFetch.mockImplementation((input) => {
+      if (String(input).includes('/api/analyze')) {
+        return Promise.resolve(jsonResponse(mockResult));
       }
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ results: [] }),
-      });
+      return Promise.resolve(jsonResponse({ results: [] }));
     });
 
     render(<App />);

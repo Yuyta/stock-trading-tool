@@ -3,13 +3,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { History } from '../History';
 import * as AuthContext from '../AuthContext';
 
+const mockFetch = vi.fn<typeof fetch>();
+const mockUseAuth = vi.mocked(AuthContext.useAuth);
+
+function jsonResponse(body: unknown, ok = true): Response {
+  return { ok, json: async () => body } as Response;
+}
+
 // AuthContextのモック
 vi.mock('../AuthContext', () => ({
   useAuth: vi.fn(),
 }));
 
 // Fetchのモック
-global.fetch = vi.fn();
+global.fetch = mockFetch;
 
 describe('History Component', () => {
   const mockOnBack = vi.fn();
@@ -17,8 +24,12 @@ describe('History Component', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    (AuthContext.useAuth as any).mockReturnValue({
-      token: 'fake-token',
+    mockUseAuth.mockReturnValue({
+      user: { id: 'user-1', username: 'test-user', created_at: '2026-01-01T00:00:00Z' },
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn().mockResolvedValue(undefined),
+      setUser: vi.fn(),
     });
   });
 
@@ -38,10 +49,7 @@ describe('History Component', () => {
       }
     ];
 
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => mockHistories,
-    });
+    mockFetch.mockResolvedValue(jsonResponse(mockHistories));
 
     render(<History onBack={mockOnBack} onSelectDetail={mockOnSelectDetail} />);
 
@@ -55,10 +63,7 @@ describe('History Component', () => {
   });
 
   it('shows empty state when no histories found', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: true,
-      json: async () => [],
-    });
+    mockFetch.mockResolvedValue(jsonResponse([]));
 
     render(<History onBack={mockOnBack} onSelectDetail={mockOnSelectDetail} />);
 
@@ -68,9 +73,7 @@ describe('History Component', () => {
   });
 
   it('shows error message when fetch fails', async () => {
-    (global.fetch as any).mockResolvedValue({
-      ok: false,
-    });
+    mockFetch.mockResolvedValue(jsonResponse({}, false));
 
     render(<History onBack={mockOnBack} onSelectDetail={mockOnSelectDetail} />);
 
