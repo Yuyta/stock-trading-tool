@@ -35,12 +35,7 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
         <div className="modal-body">
           <div className="settings-notice">
             <ShieldAlert size={18} style={{ color: 'var(--accent-primary)' }} />
-            <div>
-              <strong>セキュリティと取り扱いについて</strong>
-              <p style={{ margin: '0.25rem 0 0', lineHeight: 1.5 }}>
-                APIキーは分析実行時のみHTTPS経由でAPIへ送信され、サーバーのDBやログには保存されません。初期設定ではブラウザのタブを閉じると自動消去（SessionStorage）されます。
-              </p>
-            </div>
+            <span>キーは分析時のみ送信され、サーバーには保存されません。タブを閉じると消去されます。</span>
           </div>
 
           <div className="input-group">
@@ -61,14 +56,11 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
             <input
               type="password"
               className="input"
-              placeholder="日本株の公式財務データ連携に使用"
+              placeholder="日本株の公式決算データで精度向上"
               value={local.jquantsRefreshToken}
               onChange={(e) => setLocal({ ...local, jquantsRefreshToken: e.target.value })}
               autoComplete="off"
             />
-            <span className="input-hint">
-              未設定でもYahoo Financeから日本株データを取得できますが、設定すると公式決算数値で精度が向上します。
-            </span>
           </div>
 
           <div className="input-group">
@@ -89,12 +81,11 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
             <input
               type="password"
               className="input"
-              placeholder="ニュースのAI感情・事業展望分析に使用"
+              placeholder="ニュースのAI分析に使用（未設定時は簡易分析）"
               value={local.geminiApiKey}
               onChange={(e) => setLocal({ ...local, geminiApiKey: e.target.value })}
               autoComplete="off"
             />
-            <span className="input-hint">未設定の場合はキーワードベースの簡易分析に切り替わります。</span>
           </div>
 
           <label className="checkbox-row">
@@ -104,7 +95,8 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
               onChange={(e) => setLocal({ ...local, persistInLocalStorage: e.target.checked })}
             />
             <span>
-              このブラウザにキーを記憶する（非推奨：共有PCでは必ずオフにしてください）
+              このブラウザにキーを記憶する
+              <small>共有PCではオフにしてください</small>
             </span>
           </label>
         </div>

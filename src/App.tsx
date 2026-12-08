@@ -79,9 +79,25 @@ export default function App() {
   };
 
   useEffect(() => {
-    apiFetch('/api/health')
-      .then(() => setBackendOnline(true))
-      .catch(() => setBackendOnline(false));
+    // 本番 (Render 無料枠) はコールドスタートで初回接続に失敗し得るため、オフライン時は定期的に再確認する
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const checkHealth = () => {
+      apiFetch('/api/health')
+        .then(() => {
+          if (!cancelled) setBackendOnline(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setBackendOnline(false);
+          retryTimer = setTimeout(checkHealth, 10_000);
+        });
+    };
+    checkHealth();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   const handleSaveSettings = (s: AppSettings) => {

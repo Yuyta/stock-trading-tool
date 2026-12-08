@@ -461,13 +461,34 @@
 
 .settings-notice {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.6rem;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
   color: var(--text-muted);
-  padding: 0.75rem;
+  padding: 0.65rem 0.75rem;
   background: rgba(255, 255, 255, 0.03);
   border-radius: 8px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  margin-top: 0.2rem;
+  accent-color: var(--accent-primary);
+}
+
+.checkbox-row small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.72rem;
 }
 
 .settings-notice svg {
@@ -780,13 +801,15 @@
 
 .symbol-input-icon {
   position: absolute;
-  left: 0.8rem;
+  left: 0.9rem;
+  z-index: 1;
   color: var(--text-muted);
   pointer-events: none;
 }
 
-.symbol-input-field {
-  padding-left: 2.45rem;
+/* index.css の .input (padding ショートハンド) より後に読み込まれても負けないよう詳細度を上げる */
+.symbol-input-box .symbol-input-field {
+  padding-left: 2.6rem;
   padding-right: 2.5rem;
 }
 
