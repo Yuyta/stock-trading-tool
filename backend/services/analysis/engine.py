@@ -20,11 +20,11 @@ from services.analysis.fundamental import (
     score_fundamental,
 )
 from services.analysis.income import score_income
-from services.analysis.macro import analyze_macro
+from services.analysis.macro import FX_MILD_MOVE_PCT, FX_STRONG_MOVE_PCT, analyze_macro
 from services.analysis.qualitative import score_qualitative
 from services.analysis.risk import build_risk_info
 from services.analysis.technical import analyze_technical
-from services.analysis.utils import clamp, sector_matches
+from services.analysis.utils import clamp, classify_fx_sensitivity, sector_matches
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,32 @@ def _build_chart_data(price_df: pd.DataFrame, timeframe: str) -> List[ChartDataP
             )
         )
     return chart_data
+
+
+def _fx_adjustment(usdjpy_change_20d: Optional[float], sector: Any, industry: Any) -> tuple[float, Optional[str]]:
+    """
+    USD/JPY の20営業日トレンド（+:円安 / −:円高）と業種の為替感応度から、日本株のファンダ補正点を返す。
+      - 輸出・海外売上型: 円安で加点 / 円高で減点
+      - 輸入コスト・内需型: 円安で減点 / 円高で加点
+      - 中立業種: 補正なし（参考表示のみ）
+    """
+    if usdjpy_change_20d is None or abs(usdjpy_change_20d) < FX_MILD_MOVE_PCT:
+        return 0.0, None
+
+    weak_yen = usdjpy_change_20d > 0
+    magnitude = 5.0 if abs(usdjpy_change_20d) >= FX_STRONG_MOVE_PCT else 2.5
+    move = f"{'円安' if weak_yen else '円高'}(USD/JPY 20日 {usdjpy_change_20d:+.1f}%)"
+    sensitivity = classify_fx_sensitivity(sector, industry)
+
+    if sensitivity == "exporter":
+        if weak_yen:
+            return magnitude, f"✅ マクロ影響: {move}は輸出・海外売上型の業種に追い風 (+{magnitude:.1f}点)"
+        return -magnitude, f"❌ マクロ影響: {move}は輸出・海外売上型の業種に逆風 (−{magnitude:.1f}点)"
+    if sensitivity == "importer":
+        if weak_yen:
+            return -magnitude, f"❌ マクロ影響: {move}で輸入コスト増・内需型の業種に逆風 (−{magnitude:.1f}点)"
+        return magnitude, f"✅ マクロ影響: {move}で輸入コスト減・内需型の業種に追い風 (+{magnitude:.1f}点)"
+    return 0.0, f"・ マクロ参考: {move}（為替感応度が中立的な業種のため補正なし）"
 
 
 def _build_summary_points(
@@ -215,9 +241,13 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
                 fundamental.sub_total -= 5.0
                 fundamental.reasons.append("❌ マクロ影響: NASDAQの75日線割れによるグロース環境悪化")
 
-        if jp_stock and macro.usdjpy_trend > 2.0:
-            fundamental.sub_total += 5.0
-            fundamental.reasons.append(f"✅ マクロ影響: USD/JPY急騰(+{macro.usdjpy_trend:.1f}%)による円安メリット加点")
+        if jp_stock:
+            fx_delta, fx_reason = _fx_adjustment(
+                macro.usdjpy_change_20d, fund_data.get("sector"), fund_data.get("industry")
+            )
+            fundamental.sub_total += fx_delta
+            if fx_reason:
+                fundamental.reasons.append(fx_reason)
 
         fundamental.sub_total = round(max(0.0, min(float(fundamental.max_score), float(fundamental.sub_total))), 1)
 

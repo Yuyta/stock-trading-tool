@@ -30,6 +30,7 @@ export interface MacroResult {
   market_below_ma75?: boolean;
   us10y?: number;
   usdjpy_trend: number;
+  usdjpy_change_20d?: number | null;
   nasdaq_below_ma75?: boolean;
   strong_sectors: string[];
   weak_sectors: string[];

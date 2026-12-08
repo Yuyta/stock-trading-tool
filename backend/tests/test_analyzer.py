@@ -300,3 +300,67 @@ def test_commodity_alert_detects_sharp_drop():
         macro = analyze_macro()
     assert macro.oil_sigma is not None and macro.oil_sigma <= -2.0
     assert macro.commodity_alert is True
+
+
+def test_fx_adjustment_reflects_yen_direction_and_sector():
+    """円安・円高の方向と業種（輸出型 / 輸入・内需型 / 中立）に応じて為替補正の符号が変わること"""
+    from services.analysis.engine import _fx_adjustment
+
+    exporter = ("Consumer Cyclical", "Auto Manufacturers")
+    importer = ("Utilities", "Utilities - Regulated Electric")
+    neutral = ("Financial Services", "Banks - Regional")
+
+    # 急速な円安 (+3%以上)
+    assert _fx_adjustment(3.5, *exporter)[0] == 5.0
+    assert _fx_adjustment(3.5, *importer)[0] == -5.0
+    # 緩やかな円高 (-1.5%〜-3%)
+    assert _fx_adjustment(-2.0, *exporter)[0] == -2.5
+    assert _fx_adjustment(-2.0, *importer)[0] == 2.5
+    # 中立業種は補正なしだが参考理由を表示
+    delta, reason = _fx_adjustment(-4.0, *neutral)
+    assert delta == 0.0 and reason is not None and "円高" in reason
+    # 小幅な変動・データなしは補正も表示もしない
+    assert _fx_adjustment(1.0, *exporter) == (0.0, None)
+    assert _fx_adjustment(None, *exporter) == (0.0, None)
+
+
+def test_fx_adjustment_applied_to_jp_exporter_on_strong_yen(mock_price_df, mock_macro_data):
+    """円高局面では日本の輸出型銘柄のファンダスコアが減点されること（円安時の加点のみではない）"""
+    request = AnalyzeRequest(symbol="7203.T", trade_style="swing", timeframe="1d")
+    fund = {
+        "name": "Toyota",
+        "per": 10.0,
+        "pbr": 0.9,
+        "roe": 12.0,
+        "op_income_growth_avg": 8.0,
+        "sector": "Consumer Cyclical",
+        "industry": "Auto Manufacturers",
+        "news_headlines": [],
+    }
+
+    def run(change_20d):
+        macro = mock_macro_data.model_copy(update={"usdjpy_change_20d": change_20d})
+        with patch("services.analysis.engine.fetch_price_history", return_value=mock_price_df), \
+             patch("services.analysis.engine.analyze_macro", return_value=macro), \
+             patch("services.analysis.engine.fetch_fundamentals", return_value=dict(fund)), \
+             patch("services.analysis.engine.is_jp_stock", return_value=True):
+            return analyze(request).fundamental
+
+    neutral_fx = run(0.0)
+    strong_yen = run(-4.0)
+    weak_yen = run(4.0)
+    assert strong_yen.sub_total < neutral_fx.sub_total
+    assert any("円高" in r and "逆風" in r for r in strong_yen.reasons)
+    assert weak_yen.sub_total >= neutral_fx.sub_total
+    assert any("円安" in r and "追い風" in r for r in weak_yen.reasons)
+
+
+def test_macro_computes_20d_usdjpy_change():
+    """USD/JPY の20営業日騰落率が算出され、急変時に警告が出ること"""
+    from services.analysis.macro import analyze_macro
+
+    usdjpy = pd.Series([150.0] * 21 + [145.0])  # 20営業日前 150 → 145 (約 -3.3%: 円高)
+    with patch("services.analysis.macro.fetch_macro_data", return_value={"usdjpy": usdjpy}):
+        macro = analyze_macro()
+    assert macro.usdjpy_change_20d == round((145.0 / 150.0 - 1.0) * 100.0, 2)
+    assert any("円高" in w for w in macro.warnings)

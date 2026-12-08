@@ -57,6 +57,34 @@ def sector_matches(labels: list[str], sector: Any, industry: Any = None, jp_stoc
     return False
 
 
+# 為替感応度の業種分類（yfinance の sector / industry に含まれるキーワードで判定）
+# 輸出・海外売上比率が高い業種: 円安で円換算の売上・利益が増える
+_FX_EXPORTER_KEYWORDS = (
+    "auto manufacturers", "auto parts", "semiconductor", "electronic components",
+    "consumer electronics", "scientific & technical instruments", "specialty industrial machinery",
+    "farm & heavy construction machinery", "electrical equipment", "computer hardware",
+    "electronic gaming", "specialty chemicals",
+)
+# 輸入コスト比率が高い / 内需中心の業種: 円安で原材料・燃料などの輸入コストが増える
+_FX_IMPORTER_KEYWORDS = (
+    "utilities", "consumer defensive", "airlines", "oil & gas refining", "paper & paper products",
+    "apparel retail", "home improvement retail", "department stores", "restaurants", "furnishings",
+)
+
+
+def classify_fx_sensitivity(sector: Any, industry: Any) -> str:
+    """日本株の為替感応度を "exporter"（円安メリット）/ "importer"（円高メリット）/ "neutral" で返す。"""
+    text = " ".join(str(v).lower() for v in (sector, industry) if is_valid(v))
+    if not text:
+        return "neutral"
+    # 業界(industry)の方が具体的なため、輸出キーワードを優先して判定する
+    if any(kw in text for kw in _FX_EXPORTER_KEYWORDS):
+        return "exporter"
+    if any(kw in text for kw in _FX_IMPORTER_KEYWORDS):
+        return "importer"
+    return "neutral"
+
+
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 

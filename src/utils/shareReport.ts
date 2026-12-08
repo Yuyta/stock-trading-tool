@@ -1,5 +1,10 @@
 import { AnalysisResult } from '../types';
 
+export function formatSignedPct(value: number | null | undefined): string {
+  if (value == null) return '—';
+  return `${value > 0 ? '+' : ''}${value}%`;
+}
+
 export function buildShareSummaryText(result: AnalysisResult): string {
   const dateStr = new Date().toLocaleString('ja-JP', {
     year: 'numeric',
@@ -38,7 +43,7 @@ export function buildShareSummaryText(result: AnalysisResult): string {
   summaryText +=
     `■ マクロ環境 (判定: ${macro.passed ? '正常' : '警戒'})\n` +
     `・VIX: ${macro.vix ?? '—'} (${macro.vix_mode})\n` +
-    `・米10年債: ${macro.us10y ?? '—'}% / USD/JPY: ${macro.usdjpy_trend > 0 ? '+' : ''}${macro.usdjpy_trend}%\n\n`;
+    `・米10年債: ${macro.us10y ?? '—'}% / USD/JPY(20日): ${formatSignedPct(macro.usdjpy_change_20d)}\n\n`;
 
   if (fundamental) {
     summaryText +=
