@@ -77,7 +77,7 @@ erDiagram
 - **データ永続化**:
   - **開発環境**: `SQLite` を使用し、`backend/stock_app.db` に保存されます。
   - **本番環境**: **Supabase (PostgreSQL)** を使用します。環境変数 `DATABASE_URL` に接続文字列を設定することで自動切り替えが行われます。
-  - **自動変換**: Supabase が提供する `postgres://` 形式を、SQLAlchemy が要求する `postgresql://` 形式にサーバー起動時に自動変換して接続します。
+  - **自動変換**: Supabase が提供する `postgres://` / `postgresql://` 形式を、サーバー起動時に psycopg (v3) ドライバ指定の `postgresql+psycopg://` 形式へ自動変換して接続します。
 
 ---
 

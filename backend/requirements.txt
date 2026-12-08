@@ -10,7 +10,7 @@ sqlalchemy
 bcrypt
 pyjwt[crypto]
 python-multipart
-psycopg2-binary
+psycopg[binary]>=3.2
 pytest
 pytest-cov
 httpx
