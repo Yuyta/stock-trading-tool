@@ -15,8 +15,8 @@ services:
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
-        value: none # フロントとAPIが同一ドメイン/プロキシ経由の場合は lax に変更可
+        value: none # Vercel rewrites で /api 経由に切り替えた後は lax に変更（README「ログイン Cookie 対策」参照）
       - key: TRUSTED_PROXY_COUNT
-        value: "1"
+        value: "1" # Vercel rewrites 経由に切り替えた後はログの ip= を確認して 2 を検討
       - key: DATABASE_URL
         sync: false # Supabase の接続文字列を手動で設定

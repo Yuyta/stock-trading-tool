@@ -135,43 +135,44 @@ Vercel の **rewrites** を使い、`https://<フロントのドメイン>/api/.
 > **Vercel 側の設定が必要です。** 次の 3 か所を変更します：① `vercel.json`（リポジトリ内のファイル）、② Vercel の環境変数、③ Render の環境変数。
 
 #### 手順
-1. **`vercel.json` に rewrites を追加**（`<your-service>` は Render のサービス URL に置き換え）
-   - トップレベルに `rewrites` を追加します。
-   - 既存の `headers` 配列の**先頭に** `/api/(.*)` 用のエントリを追加します。既存の `/(.*)` のセキュリティヘッダはそのまま残します。
-   ```json
+> **順番が重要です。** Render の `COOKIE_SAMESITE` を `lax` にするのは、フロントが `/api` 経由に切り替わったことを確認した**後**にしてください。先に変更すると、別ドメインからの呼び出しで Cookie が送られなくなり、ログインできなくなります。
+
+1. **`vercel.json` の rewrites（このリポジトリで設定済み。抜粋）**
+   ```jsonc
    {
      "rewrites": [
-       { "source": "/api/:path*", "destination": "https://<your-service>.onrender.com/api/:path*" }
+       { "source": "/api/:path*", "destination": "https://trade-algo-pro-api.onrender.com/api/:path*" }
      ],
      "headers": [
-       {
-         "source": "/api/(.*)",
-         "headers": [{ "key": "CDN-Cache-Control", "value": "no-store" }]
-       }
+       { "source": "/api/(.*)", "headers": [{ "key": "CDN-Cache-Control", "value": "no-store" }] },
+       { "source": "/(.*)", "headers": [ /* 既存のセキュリティヘッダ */ ] }
      ]
    }
    ```
+   - Render のサービス URL を変えた場合は `destination` も変更してください。
    - `CDN-Cache-Control: no-store` は、ユーザーごとに内容が異なる API 応答を Vercel の CDN がキャッシュしないようにするための設定です。
    - SPA 用のフォールバック rewrite（`/(.*)` → `/index.html`）を追加する場合は、`/api/:path*` の rewrite を**先に**書いてください（Vercel は最初に一致した rewrite を適用します）。
+   - この設定だけでは動作は変わりません（`VITE_API_URL` が設定されている間、フロントは Render を直接呼び出すため）。
 
-2. **Vercel の環境変数**
+2. **Vercel の環境変数を変更して再デプロイ**
    - `VITE_API_URL` を**削除**（または空に）します。未設定時、フロントエンドは同じドメインの `/api/...` を呼び出します。
    - Vite の環境変数はビルド時に埋め込まれるため、変更後は**再デプロイ**が必要です。
+   - Render 側の Cookie 設定は `SameSite=None; Secure` のままでも同一ドメインで動作するため、この時点では Render の変更は不要です。
 
-3. **Render の環境変数**（Blueprint を使う場合は `render.yaml` も同様に変更）
-   | 変数 | 値 | 理由 |
-   | --- | --- | --- |
-   | `COOKIE_SAMESITE` | `lax` | 同一ドメインになるため `none` は不要。`lax` の方が CSRF に強い |
-   | `COOKIE_SECURE` | `true`（変更なし） | HTTPS 限定で Cookie を送る |
-   | `CORS_ORIGINS` | Vercel の本番・Preview URL（変更なし） | CSRF 対策の Origin 検証でも使用するため、引き続き必要 |
-   | `TRUSTED_PROXY_COUNT` | `2` を目安（要確認） | Vercel → Render とプロキシが 1 段増えるため |
-
-   - `TRUSTED_PROXY_COUNT` は、レート制限やログで使う「クライアント IP」の取得に影響します。Vercel は `X-Forwarded-For` を訪問者の IP で上書きして転送し、さらに Render のプロキシが 1 段加わるため、`2` が目安です。設定後、Render のログの `AUDIT ... ip=` に**利用者の実 IP** が出ているか確認してください（Vercel のサーバーの IP が並ぶ場合は値を見直します）。
-
-4. **動作確認**（まず Preview デプロイで確認することを推奨）
+3. **動作確認**（まず Preview デプロイで確認することを推奨）
    - ブラウザの開発者ツール > Network で、API 呼び出しが `https://<フロントのドメイン>/api/...` になっていること
    - ログイン後、開発者ツール > Application > Cookies で、**フロントのドメイン**に `access_token`（HttpOnly）と `csrf_token` が保存されていること
    - ページを再読み込みしてもログイン状態が維持され、分析履歴が保存されること（Safari でも確認）
+
+4. **Render の環境変数を調整（3 の確認後）**（Blueprint で管理している場合は `render.yaml` も同様に変更）
+   | 変数 | 値 | 理由 |
+   | --- | --- | --- |
+   | `COOKIE_SAMESITE` | `lax` | 同一ドメインになったため `none` は不要。`lax` の方が CSRF に強い |
+   | `COOKIE_SECURE` | `true`（変更なし） | HTTPS 限定で Cookie を送る |
+   | `CORS_ORIGINS` | Vercel の本番・Preview URL（変更なし） | CSRF 対策の Origin 検証でも使用するため、引き続き必要 |
+   | `TRUSTED_PROXY_COUNT` | ログを見て決定（`2` が目安） | Vercel → Render とプロキシが 1 段増えるため |
+
+   - `TRUSTED_PROXY_COUNT` は、レート制限やログで使う「クライアント IP」の取得に影響します。切り替え後に Render のログの `AUDIT ... ip=` を確認し、**全員が同じような Vercel のサーバー IP になっている**場合は `2` に変更してください（そのままだと全利用者が同じ IP 扱いになり、レート制限 100回/分 を共有してしまいます）。利用者ごとの実 IP が出ていれば変更不要です。
 
 > **補足**
 > - Render の URL（`*.onrender.com`）に直接アクセスする経路は残ります。Vercel 経由のアクセスだけを受け付けたい場合は、Vercel のドキュメント「Restricting your origin to Vercel traffic」にある秘密ヘッダ方式を検討してください（バックエンド側の対応が別途必要です）。
