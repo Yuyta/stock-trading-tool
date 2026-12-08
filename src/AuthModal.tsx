@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LogIn, UserPlus, X, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { apiFetch } from './api/client';
+import { apiFetch, isUnauthorized } from './api/client';
 import { useAuth } from './AuthContext';
 import { User } from './types';
 
@@ -38,6 +38,20 @@ export function AuthModal({ onClose, onSuccessMessage }: AuthModalProps) {
           method: 'POST',
           body: JSON.stringify({ username, password }),
         });
+        // ログイン Cookie が実際に保存・送信されるかを確認する。
+        // サードパーティ Cookie のブロックや SameSite 設定の不一致があると、ログイン応答は成功しても
+        // 以降の API（履歴など）が 401 になるため、ここで検知してログイン済み表示にしない。
+        try {
+          await apiFetch<User>('/api/me');
+        } catch (meErr) {
+          if (isUnauthorized(meErr)) {
+            setError(
+              'ログイン情報（Cookie）をブラウザに保存できませんでした。ブラウザの Cookie 設定（サードパーティ Cookie のブロックなど）をご確認ください。解決しない場合は管理者にお問い合わせください。',
+            );
+            return;
+          }
+          throw meErr;
+        }
         setAuth(data.user);
         onSuccessMessage?.(`${data.user.username} としてログインしました`);
         onClose();

@@ -47,6 +47,21 @@ function formatErrorDetail(detail: unknown, fallback: string): string {
   return fallback;
 }
 
+/** HTTP ステータスを保持する API エラー（401 などを呼び出し側で判別するため） */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export function isUnauthorized(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401;
+}
+
 export interface ApiFetchOptions extends RequestInit {
   requireCsrf?: boolean;
 }
@@ -85,7 +100,7 @@ export async function apiFetch<T = unknown>(
     } catch {
       // JSONでない場合
     }
-    throw new Error(message);
+    throw new ApiError(message, resp.status);
   }
 
   if (resp.status === 204) {

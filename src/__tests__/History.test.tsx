@@ -82,3 +82,24 @@ describe('History Component', () => {
     });
   });
 });
+
+describe('History Component (unauthorized)', () => {
+  it('logs the user out and asks to sign in again when the API returns 401', async () => {
+    const setUser = vi.fn();
+    mockUseAuth.mockReturnValue({
+      user: { id: 'user-1', username: 'test-user', created_at: '2026-01-01T00:00:00Z' },
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn().mockResolvedValue(undefined),
+      setUser,
+    });
+    mockFetch.mockResolvedValue(jsonResponse({ detail: '認証が必要です' }, false, 401));
+
+    render(<History onBack={vi.fn()} onSelectDetail={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/もう一度ログインしてください/)).toBeInTheDocument();
+    });
+    expect(setUser).toHaveBeenCalledWith(null);
+  });
+});

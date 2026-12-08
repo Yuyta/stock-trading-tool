@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AnalysisHistory, AnalysisResult } from './types';
-import { apiFetch } from './api/client';
+import { apiFetch, isUnauthorized } from './api/client';
 import { useAuth } from './AuthContext';
 import { getSignalMeta } from './constants/glossary';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -34,7 +34,7 @@ function safeParseResult(rawJson: string): AnalysisResult | null {
 }
 
 export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNotify }) => {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const [histories, setHistories] = useState<AnalysisHistory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
@@ -57,11 +57,17 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
       const data = await apiFetch<AnalysisHistory[]>(`/api/history?${query.toString()}`);
       setHistories(data);
     } catch (err) {
+      if (isUnauthorized(err)) {
+        // セッション切れ・Cookie 未送信時はログアウト状態に戻し、再ログインを促す
+        setUser(null);
+        setError('ログインの有効期限が切れたか、ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
       setError(err instanceof Error ? err.message : '履歴の取得に失敗しました');
     } finally {
       setIsLoading(false);
     }
-  }, [sortBy, sortOrder, searchSymbol]);
+  }, [sortBy, sortOrder, searchSymbol, setUser]);
 
   useEffect(() => {
     if (user) {
