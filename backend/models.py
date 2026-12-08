@@ -114,7 +114,8 @@ class MacroResult(BaseModel):
     commodity_alert: bool = False
     market_below_ma75: Optional[bool] = None
     us10y: Optional[float] = None
-    usdjpy_trend: float = 0
+    usdjpy_trend: float = 0  # 前日比 (%)
+    usdjpy_change_20d: Optional[float] = None  # 直近20営業日の騰落率 (%)。+は円安、−は円高
     nasdaq_below_ma75: Optional[bool] = None
     strong_sectors: List[str] = []
     weak_sectors: List[str] = []

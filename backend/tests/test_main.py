@@ -54,3 +54,21 @@ def test_search_endpoint_success():
         data = response.json()
         assert len(data["results"]) >= 1
         assert data["results"][0]["symbol"] == "7203.T"
+
+
+def test_unhandled_error_returns_json_with_cors_headers():
+    """想定外の例外でも JSON の 500 応答に CORS ヘッダが付き、フロントで内容を表示できること"""
+    from config import ALLOWED_ORIGINS
+
+    origin = ALLOWED_ORIGINS[0] if ALLOWED_ORIGINS else "http://localhost:5173"
+    safe_client = TestClient(app, raise_server_exceptions=False)
+    with patch("routers.analysis.analyze", side_effect=RuntimeError("boom")):
+        response = safe_client.post(
+            "/api/analyze",
+            json={"symbol": "AAPL", "trade_style": "swing", "timeframe": "1d"},
+            headers={"Origin": origin},
+        )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "サーバー内部でエラーが発生しました"}
+    assert response.headers.get("access-control-allow-origin") == origin
+    assert response.headers.get("x-content-type-options") == "nosniff"

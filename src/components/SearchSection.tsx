@@ -280,8 +280,14 @@ export function SearchSection({
         <div className="alert-box warning">
           <AlertCircle size={16} />
           <span>
-            バックエンドAPIに接続できません。ローカル起動時は <code>backend/</code> で{' '}
-            <code>uv run uvicorn main:app --reload</code> を実行してください。
+            {import.meta.env.DEV ? (
+              <>
+                バックエンドAPIに接続できません。<code>backend/</code> で{' '}
+                <code>uv run uvicorn main:app --reload</code> を実行してください。
+              </>
+            ) : (
+              'サーバーに接続できません。起動中の可能性があるため、自動で再接続を試みています…'
+            )}
           </span>
         </div>
       )}

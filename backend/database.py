@@ -4,14 +4,21 @@ import os
 
 SQLALCHEMY_DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./stock_app.db")
 
-# SQLAlchemy 1.4+ does not support 'postgres://' (standard in many DB providers)
-# It requires 'postgresql://' instead.
-if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
-    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace("postgres://", "postgresql://", 1)
+# Supabase などが返す 'postgres://' / 'postgresql://' を psycopg (v3) ドライバに明示的に統一する。
+# ('postgres://' は SQLAlchemy 1.4+ で非対応。ドライバ未指定だと環境によって psycopg2 を探しに行く)
+for _prefix in ("postgres://", "postgresql://"):
+    if SQLALCHEMY_DATABASE_URL.startswith(_prefix):
+        SQLALCHEMY_DATABASE_URL = "postgresql+psycopg://" + SQLALCHEMY_DATABASE_URL[len(_prefix):]
+        break
 
 engine_args = {}
 if SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
     engine_args["connect_args"] = {"check_same_thread": False}
+elif SQLALCHEMY_DATABASE_URL.startswith("postgresql+psycopg://"):
+    # Supabase の接続プーラー (PgBouncer transaction mode) では server-side prepared statement が
+    # "prepared statement already exists" エラーになるため、psycopg3 の自動 prepare を無効化する。
+    engine_args["connect_args"] = {"prepare_threshold": None}
+    engine_args["pool_pre_ping"] = True
 
 engine = create_engine(SQLALCHEMY_DATABASE_URL, **engine_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

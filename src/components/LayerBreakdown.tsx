@@ -39,7 +39,12 @@ export function LayerBreakdown({ result, formatPrice }: LayerBreakdownProps) {
                   <div className="layer-details" style={{ flexWrap: 'wrap' }}>
                     {result.macro.vix != null && <span className="tag">VIX <HelpTooltip termKey="vix" />: {result.macro.vix}</span>}
                     {result.macro.us10y != null && <span className="tag">米10年金利: {result.macro.us10y}%</span>}
-                    {result.macro.usdjpy_trend !== 0 && <span className="tag">USD/JPY: {result.macro.usdjpy_trend > 0 ? '+' : ''}{result.macro.usdjpy_trend}%</span>}
+                    {result.macro.usdjpy_change_20d != null && (
+                      <span className="tag">
+                        USD/JPY(20日): {result.macro.usdjpy_change_20d > 0 ? '+' : ''}{result.macro.usdjpy_change_20d}%
+                        {Math.abs(result.macro.usdjpy_change_20d) >= 1.5 && (result.macro.usdjpy_change_20d > 0 ? ' 円安' : ' 円高')}
+                      </span>
+                    )}
                     {result.macro.oil_sigma != null && <span className="tag">原油σ: {result.macro.oil_sigma}</span>}
                     {result.macro.gold_sigma != null && <span className="tag">金σ: {result.macro.gold_sigma}</span>}
                     {result.macro.nasdaq_below_ma75 && <span className="tag danger-tag">NASDAQ 75日線下 ⚠️</span>}

@@ -18,7 +18,7 @@ _POS_KEYWORDS = [
     "増益", "上方修正", "最高益", "好決算", "増配", "最高配", "株主還元",
     "自社株買い", "復配", "向上", "強気", "業務提携", "資本提携", "新製品",
     "承認", "受注", "growth", "upgrade", "record", "beat", "strong",
-    "dividend", "buyback", "shareholder return", "partnership", "approved",
+    "dividend increase", "dividend hike", "raises dividend", "buyback", "shareholder return", "partnership", "approved",
 ]
 
 
@@ -146,7 +146,8 @@ def score_qualitative(
             result.score = round(ai_score * ai_multiplier, 1)
             sentiment = str(parsed.get("sentiment", "neutral")).lower()
             result.sentiment = sentiment if sentiment in {"positive", "neutral", "negative"} else "neutral"
-            reason_text = str(parsed.get("reason", "")).strip()
+            # 外部ニュース由来の応答のため長さを制限して表示する
+            reason_text = str(parsed.get("reason", "")).strip()[:120]
             result.reasons.append(f"✅ Gemini AI解析: {reason_text}")
             result.news_analyzed = True
         else:

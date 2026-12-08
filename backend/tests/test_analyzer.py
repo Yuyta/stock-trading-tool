@@ -225,3 +225,142 @@ def test_accumulation_penalty_applied_before_integration(mock_price_df, mock_mac
     )
     if not acc.stopped and len(acc.triggered_conditions) < 3:
         assert acc.is_reliable is False
+
+
+def test_sector_matching_maps_macro_labels_to_yfinance_sectors():
+    """マクロのセクターラベル(ETF名/日本語業種)が yfinance の sector/industry と照合されること"""
+    from services.analysis.utils import sector_matches
+
+    assert sector_matches(["XLK"], "Technology", "Consumer Electronics", jp_stock=False)
+    assert sector_matches(["銀行"], "Financial Services", "Banks - Regional", jp_stock=True)
+    assert sector_matches(["半導体"], "Technology", "Semiconductor Equipment & Materials", jp_stock=True)
+    # 日本株には米国ETFラベルを、米国株には日本の業種ラベルを適用しない
+    assert not sector_matches(["XLF"], "Financial Services", "Banks - Regional", jp_stock=True)
+    assert not sector_matches(["銀行"], "Financial Services", "Banks - Diversified", jp_stock=False)
+    assert not sector_matches(["XLE"], None, None, jp_stock=False)
+
+
+def test_jp_symbol_detection_supports_alphanumeric_codes():
+    """東証の英字入り新コード（例: 130A）も日本株として扱い .T に正規化すること"""
+    from data_fetcher import is_jp_stock, normalize_jp_symbol
+
+    assert is_jp_stock("7203") and is_jp_stock("7203.T") and is_jp_stock("130A")
+    assert not is_jp_stock("AAPL") and not is_jp_stock("NVDA")
+    assert normalize_jp_symbol("7203") == "7203.T"
+    assert normalize_jp_symbol("7203.JP") == "7203.T"
+    assert normalize_jp_symbol("130a") == "130A.T"
+    assert normalize_jp_symbol("AAPL") == "AAPL"
+
+
+def test_technical_ema200_is_none_when_history_is_short(mock_price_df):
+    """200本未満のデータでは EMA200 を EMA75 で代用せず None を返すこと"""
+    from services.analysis.technical import analyze_technical
+
+    short = analyze_technical(mock_price_df.tail(120), "swing")
+    assert short.ema200 is None
+    assert short.ema75 is not None
+
+    full = analyze_technical(mock_price_df, "swing")
+    assert full.ema200 is not None
+
+
+def test_wilder_rsi_bounds_and_direction():
+    """RSI が 0〜100 に収まり、上昇一辺倒では高く・下落一辺倒では低くなること"""
+    from services.analysis.utils import wilder_rsi
+
+    up = wilder_rsi(pd.Series([float(i) for i in range(1, 60)]))
+    down = wilder_rsi(pd.Series([float(i) for i in range(60, 1, -1)]))
+    assert 95 <= up.iloc[-1] <= 100
+    assert 0 <= down.iloc[-1] <= 5
+
+
+def test_news_count_24h_parses_iso_and_rfc822_dates():
+    """yfinance新形式(ISO8601)とRSS(RFC822)の公開日時から24時間以内の件数を数えること"""
+    from email.utils import format_datetime
+    from datetime import timezone
+    from data_fetcher import _count_recent, _parse_epoch
+
+    now = datetime.now(timezone.utc)
+    stamps = [
+        _parse_epoch((now - timedelta(hours=2)).isoformat()),
+        _parse_epoch(format_datetime(now - timedelta(hours=5))),
+        _parse_epoch((now - timedelta(days=3)).isoformat()),
+        _parse_epoch("not a date"),
+        _parse_epoch(None),
+    ]
+    assert _count_recent(stamps) == 2
+
+
+def test_commodity_alert_detects_sharp_drop():
+    """原油・金の急落（-2σ）も急変として検知されること"""
+    from services.analysis.macro import analyze_macro
+
+    oil = pd.Series([80.0 + (i % 2) * 0.5 for i in range(30)] + [70.0])
+    with patch("services.analysis.macro.fetch_macro_data", return_value={"wti": oil}):
+        macro = analyze_macro()
+    assert macro.oil_sigma is not None and macro.oil_sigma <= -2.0
+    assert macro.commodity_alert is True
+
+
+def test_fx_adjustment_reflects_yen_direction_and_sector():
+    """円安・円高の方向と業種（輸出型 / 輸入・内需型 / 中立）に応じて為替補正の符号が変わること"""
+    from services.analysis.engine import _fx_adjustment
+
+    exporter = ("Consumer Cyclical", "Auto Manufacturers")
+    importer = ("Utilities", "Utilities - Regulated Electric")
+    neutral = ("Financial Services", "Banks - Regional")
+
+    # 急速な円安 (+3%以上)
+    assert _fx_adjustment(3.5, *exporter)[0] == 5.0
+    assert _fx_adjustment(3.5, *importer)[0] == -5.0
+    # 緩やかな円高 (-1.5%〜-3%)
+    assert _fx_adjustment(-2.0, *exporter)[0] == -2.5
+    assert _fx_adjustment(-2.0, *importer)[0] == 2.5
+    # 中立業種は補正なしだが参考理由を表示
+    delta, reason = _fx_adjustment(-4.0, *neutral)
+    assert delta == 0.0 and reason is not None and "円高" in reason
+    # 小幅な変動・データなしは補正も表示もしない
+    assert _fx_adjustment(1.0, *exporter) == (0.0, None)
+    assert _fx_adjustment(None, *exporter) == (0.0, None)
+
+
+def test_fx_adjustment_applied_to_jp_exporter_on_strong_yen(mock_price_df, mock_macro_data):
+    """円高局面では日本の輸出型銘柄のファンダスコアが減点されること（円安時の加点のみではない）"""
+    request = AnalyzeRequest(symbol="7203.T", trade_style="swing", timeframe="1d")
+    fund = {
+        "name": "Toyota",
+        "per": 10.0,
+        "pbr": 0.9,
+        "roe": 12.0,
+        "op_income_growth_avg": 8.0,
+        "sector": "Consumer Cyclical",
+        "industry": "Auto Manufacturers",
+        "news_headlines": [],
+    }
+
+    def run(change_20d):
+        macro = mock_macro_data.model_copy(update={"usdjpy_change_20d": change_20d})
+        with patch("services.analysis.engine.fetch_price_history", return_value=mock_price_df), \
+             patch("services.analysis.engine.analyze_macro", return_value=macro), \
+             patch("services.analysis.engine.fetch_fundamentals", return_value=dict(fund)), \
+             patch("services.analysis.engine.is_jp_stock", return_value=True):
+            return analyze(request).fundamental
+
+    neutral_fx = run(0.0)
+    strong_yen = run(-4.0)
+    weak_yen = run(4.0)
+    assert strong_yen.sub_total < neutral_fx.sub_total
+    assert any("円高" in r and "逆風" in r for r in strong_yen.reasons)
+    assert weak_yen.sub_total >= neutral_fx.sub_total
+    assert any("円安" in r and "追い風" in r for r in weak_yen.reasons)
+
+
+def test_macro_computes_20d_usdjpy_change():
+    """USD/JPY の20営業日騰落率が算出され、急変時に警告が出ること"""
+    from services.analysis.macro import analyze_macro
+
+    usdjpy = pd.Series([150.0] * 21 + [145.0])  # 20営業日前 150 → 145 (約 -3.3%: 円高)
+    with patch("services.analysis.macro.fetch_macro_data", return_value={"usdjpy": usdjpy}):
+        macro = analyze_macro()
+    assert macro.usdjpy_change_20d == round((145.0 / 150.0 - 1.0) * 100.0, 2)
+    assert any("円高" in w for w in macro.warnings)

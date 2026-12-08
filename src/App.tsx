@@ -13,6 +13,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { PriceChart } from './components/PriceChart';
 import { LayerBreakdown } from './components/LayerBreakdown';
+import { formatSignedPct } from './utils/shareReport';
 import './App.css';
 
 const SETTINGS_KEY = 'stock_analyzer_settings';
@@ -79,9 +80,25 @@ export default function App() {
   };
 
   useEffect(() => {
-    apiFetch('/api/health')
-      .then(() => setBackendOnline(true))
-      .catch(() => setBackendOnline(false));
+    // 本番 (Render 無料枠) はコールドスタートで初回接続に失敗し得るため、オフライン時は定期的に再確認する
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const checkHealth = () => {
+      apiFetch('/api/health')
+        .then(() => {
+          if (!cancelled) setBackendOnline(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setBackendOnline(false);
+          retryTimer = setTimeout(checkHealth, 10_000);
+        });
+    };
+    checkHealth();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
 
   const handleSaveSettings = (s: AppSettings) => {
@@ -209,7 +226,7 @@ export default function App() {
       `■ 1. マクロ環境 (判定: ${macro.passed ? '正常' : '警戒'})\n` +
       `・VIX: ${macro.vix ?? '—'} (${macro.vix_mode})\n` +
       `・米10年債: ${macro.us10y ?? '—'}%\n` +
-      `・ドル円騰落: ${macro.usdjpy_trend > 0 ? '+' : ''}${macro.usdjpy_trend}%\n` +
+      `・ドル円騰落(20日): ${formatSignedPct(macro.usdjpy_change_20d)}\n` +
       `・原油σ: ${macro.oil_sigma ?? '—'} / 金σ: ${macro.gold_sigma ?? '—'}\n` +
       `${macro.nasdaq_below_ma75 ? '⚠️ NASDAQ 75日線下\n' : ''}` +
       `${macro.market_below_ma75 ? '⚠️ 市場 75日線下\n' : ''}` +

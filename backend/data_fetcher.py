@@ -5,6 +5,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from threading import Lock
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, Optional
 from urllib.parse import quote_plus
 
@@ -29,14 +30,42 @@ def clear_macro_cache() -> None:
         _macro_cache_expires_at = 0.0
 
 
+# 東証の銘柄コード: 従来の4桁数字に加え、2024年以降の英字入りコード（例: 130A）にも対応
+_JP_CODE_RE = re.compile(r"^(\d[0-9A-Z]\d[0-9A-Z])(\.T|\.JP)?$")
+
+
 def is_jp_stock(symbol: str) -> bool:
-    return bool(re.match(r"^\d{4}(\.T|\.JP)?$", symbol.upper()))
+    return bool(_JP_CODE_RE.match(symbol.upper()))
 
 
 def normalize_jp_symbol(symbol: str) -> str:
-    if re.match(r"^\d{4}$", symbol):
-        return symbol + ".T"
+    m = _JP_CODE_RE.match(symbol.upper())
+    if m:
+        return m.group(1) + ".T"
     return symbol
+
+
+def _parse_epoch(value: Any) -> Optional[float]:
+    """UNIX秒 / ISO8601 / RFC822 形式の日時を UNIX 秒に変換する。"""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if value > 0 else None
+    try:
+        ts = pd.Timestamp(str(value))
+    except (ValueError, TypeError):
+        try:
+            ts = pd.Timestamp(parsedate_to_datetime(str(value)))
+        except (ValueError, TypeError, IndexError):
+            return None
+    if ts.tzinfo is None:
+        ts = ts.tz_localize("UTC")
+    return ts.timestamp()
+
+
+def _count_recent(timestamps: list[Optional[float]], within_seconds: float = 86400.0) -> int:
+    now_ts = time.time()
+    return sum(1 for t in timestamps if t is not None and 0 <= now_ts - t <= within_seconds)
 
 
 def _to_float(val: Any) -> Optional[float]:
@@ -221,6 +250,7 @@ def fetch_macro_data() -> Dict[str, Any]:
 
 
 def _fetch_safe_rss_news(symbol: str) -> tuple[list[str], int]:
+    """Returns: (見出しリスト, 直近24時間の記事数)"""
     """URLエンコードとサイズ制限・XML安全パースによりニュース見出しを取得する。"""
     if is_jp_stock(symbol):
         code = quote_plus(symbol.split(".")[0])
@@ -239,14 +269,17 @@ def _fetch_safe_rss_news(symbol: str) -> tuple[list[str], int]:
             return [], 0
         root = ET.fromstring(raw_xml)
         titles: list[str] = []
-        for item in root.findall("./channel/item/title"):
-            if item.text:
-                cleaned = html.unescape(item.text).strip()
+        published: list[Optional[float]] = []
+        for item in root.findall("./channel/item"):
+            title = item.findtext("title")
+            if title:
+                cleaned = html.unescape(title).strip()
                 if cleaned:
                     titles.append(cleaned)
+                    published.append(_parse_epoch(item.findtext("pubDate")))
             if len(titles) >= 10:
                 break
-        return titles, len(titles)
+        return titles, _count_recent(published)
     except Exception as exc:
         logger.warning("Fallback news fetch failed for %s: %s", symbol, type(exc).__name__)
         return [], 0
@@ -361,6 +394,7 @@ def _fetch_yfinance_fundamentals(symbol: str) -> Dict[str, Any]:
 
         result["market_cap"] = info.get("marketCap")
         result["sector"] = info.get("sector")
+        result["industry"] = info.get("industry")
 
         # ニュース取得
         news_headlines = []
@@ -372,17 +406,18 @@ def _fetch_yfinance_fundamentals(symbol: str) -> Dict[str, Any]:
                     for n in news[:10]
                 ]
                 news_headlines = [h for h in news_headlines if h]
-                now_ts = time.time()
-                recent_count = sum(1 for n in news if now_ts - n.get("providerPublishTime", 0) <= 86400)
-                result["news_count_24h"] = recent_count
+                # yfinance の新形式は content.pubDate (ISO8601)、旧形式は providerPublishTime (UNIX秒)
+                result["news_count_24h"] = _count_recent([
+                    _parse_epoch((n.get("content") or {}).get("pubDate") or n.get("providerPublishTime"))
+                    for n in news
+                ])
         except Exception as exc:
             logger.error("Error fetching news for %s: %s", symbol, type(exc).__name__)
 
         if not news_headlines:
-            rss_titles, rss_count = _fetch_safe_rss_news(symbol)
+            rss_titles, rss_recent_count = _fetch_safe_rss_news(symbol)
             news_headlines = rss_titles
-            if rss_count > 0:
-                result["news_count_24h"] = rss_count
+            result["news_count_24h"] = rss_recent_count
 
         result["news_headlines"] = news_headlines
 
