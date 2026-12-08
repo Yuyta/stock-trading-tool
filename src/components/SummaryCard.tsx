@@ -1,4 +1,4 @@
-import { TrendingUp, TrendingDown, Minus, Share2, RefreshCw, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, Share2, RefreshCw } from 'lucide-react';
 import { AnalysisResult, TradeStyle } from '../types';
 import { getSignalMeta, STYLE_INFO } from '../constants/glossary';
 
@@ -6,6 +6,28 @@ interface SummaryCardProps {
   result: AnalysisResult;
   isSharing: boolean;
   onShare: () => void;
+}
+
+type PointTone = 'good' | 'warn' | 'neutral';
+
+const POINT_LABEL_TONES: Record<string, PointTone> = {
+  強み: 'good',
+  注意点: 'warn',
+  リスク管理目安: 'neutral',
+};
+
+/** 「強み: 〜」形式の要約をラベルと本文に分ける。総合判定の文は上部の判定表示と重複するため除外する。 */
+function toSummaryItems(points: string[]): Array<{ label?: string; tone: PointTone; text: string }> {
+  return points
+    .filter((pt) => !pt.startsWith('総合判定'))
+    .map((pt) => {
+      const sep = pt.indexOf(': ');
+      const label = sep > 0 ? pt.slice(0, sep) : undefined;
+      if (label && label in POINT_LABEL_TONES) {
+        return { label, tone: POINT_LABEL_TONES[label], text: pt.slice(sep + 2) };
+      }
+      return { tone: 'neutral' as PointTone, text: pt };
+    });
 }
 
 export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
@@ -17,6 +39,8 @@ export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
       ? Math.round((result.total_score / result.max_score) * 100)
       : null);
   const completeness = result.data_completeness_pct;
+  const summaryItems = toSummaryItems(result.summary_points ?? []);
+  const outlookCautious = result.future_outlook_label?.includes('慎重');
 
   const SignalIcon =
     signalMeta.tone === 'strong-buy' || signalMeta.tone === 'buy'
@@ -24,6 +48,18 @@ export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
       : signalMeta.tone === 'sell'
         ? TrendingDown
         : Minus;
+
+  // 判断に影響する注目情報だけをタグで表示する（詳細は各レイヤーに記載）
+  const tags: Array<{ text: string; className: string }> = [];
+  if (result.future_outlook_label) {
+    tags.push({
+      text: `将来性: ${result.future_outlook_label.replace(/（.*）$/, '')}`,
+      className: outlookCautious ? 'completeness-low' : 'success-tag',
+    });
+  }
+  if (result.is_near_earnings) tags.push({ text: '決算間近', className: 'danger-tag' });
+  if (result.sector_flow_match === true) tags.push({ text: '資金流入セクター', className: 'success-tag' });
+  if (result.sector_flow_match === false) tags.push({ text: '資金流出セクター', className: 'danger-tag' });
 
   return (
     <section className="card glass-panel summary-hero animate-slide-in">
@@ -33,40 +69,36 @@ export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
             <span className="summary-symbol">{result.symbol}</span>
             {result.symbol_name && <span className="summary-name">{result.symbol_name}</span>}
           </div>
-          <div className="summary-badges-row">
-            <span className="tag">{styleLabel}</span>
-            <span className="tag">{result.analysis_mode}</span>
-            {completeness != null && <span className={`tag completeness-tag ${completeness >= 80 ? 'completeness-high' : completeness < 50 ? 'completeness-low' : ''}`}>
-              データ充実度: {completeness.toFixed(0)}%
-            </span>}
-            {result.reliability_rating === 'high' && <span className="tag completeness-high">先回り検知: 高信頼</span>}
-            {result.reliability_rating === 'low' && <span className="tag completeness-low">先回り検知: 条件少なめ</span>}
-            {result.future_outlook_label && (
-              <span className="tag outlook-tag">
-                <Sparkles size={12} /> 将来性: {result.future_outlook_label}
-              </span>
-            )}
-            {result.is_near_earnings && <span className="tag danger-tag">📅 決算間近</span>}
-            {result.sector_flow_match === true && <span className="tag success-tag">🎯 資金流入セクター</span>}
-            {result.sector_flow_match === false && <span className="tag danger-tag">❄️ 資金流出セクター</span>}
+          <div className="summary-meta">
+            {styleLabel} ・ {result.analysis_mode}
+            {completeness != null && completeness < 80 && ` ・ データ充実度 ${completeness.toFixed(0)}%`}
           </div>
         </div>
 
         <button
           type="button"
-          className="button secondary small"
+          className="button secondary small summary-share-btn"
           onClick={onShare}
           disabled={isSharing}
+          aria-label="レポートを共有"
         >
           {isSharing ? <RefreshCw size={14} className="spin" /> : <Share2 size={14} />}
-          <span>レポート共有</span>
+          <span>共有</span>
         </button>
       </div>
+
+      {tags.length > 0 && (
+        <div className="summary-badges-row">
+          {tags.map((tag) => (
+            <span key={tag.text} className={`tag ${tag.className}`}>{tag.text}</span>
+          ))}
+        </div>
+      )}
 
       <div className="summary-main-grid">
         <div className="summary-signal-box" style={{ borderColor: signalMeta.color }}>
           <div className="summary-signal-icon" style={{ color: signalMeta.color }}>
-            <SignalIcon size={40} />
+            <SignalIcon size={32} />
           </div>
           <div className="summary-signal-text-wrap">
             <div className="summary-signal-sub">{signalMeta.jaSubtitle}</div>
@@ -81,7 +113,7 @@ export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
                 {pctScore.toFixed(0)}
                 <span>/ 100点</span>
               </div>
-              <div className="score-bar-track" style={{ width: '120px' }}>
+              <div className="score-bar-track" style={{ width: '100px' }}>
                 <div
                   className="score-bar-fill"
                   style={{ width: `${Math.min(100, Math.max(0, pctScore))}%`, background: signalMeta.color }}
@@ -91,16 +123,17 @@ export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
           )}
         </div>
 
-        {result.summary_points && result.summary_points.length > 0 && (
+        {summaryItems.length > 0 && (
           <div className="summary-points-box">
-            <div className="summary-points-title">判定のポイント（要約）</div>
             <ul className="summary-points-list">
-              {result.summary_points.map((pt, idx) => (
+              {summaryItems.map((item, idx) => (
                 <li key={idx}>
-                  {/^注意点|警戒理由|市場環境/.test(pt)
-                    ? <AlertCircle size={14} style={{ color: 'var(--warning)', flexShrink: 0, marginTop: '3px' }} />
-                    : <CheckCircle2 size={14} style={{ color: signalMeta.color, flexShrink: 0, marginTop: '3px' }} />}
-                  <span>{pt}</span>
+                  {item.label && (
+                    <span className={`summary-point-label ${item.tone}`}>
+                      {item.label === 'リスク管理目安' ? 'リスク' : item.label === '注意点' ? '注意' : item.label}
+                    </span>
+                  )}
+                  <span>{item.text}</span>
                 </li>
               ))}
             </ul>
