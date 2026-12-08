@@ -5,7 +5,7 @@ import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
 import { History } from './History';
-import { apiFetch } from './api/client';
+import { apiFetch, isUnauthorized } from './api/client';
 import { Header } from './components/Header';
 import { SearchSection } from './components/SearchSection';
 import { SummaryCard } from './components/SummaryCard';
@@ -64,7 +64,7 @@ export default function App() {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
-  const { user, logout } = useAuth();
+  const { user, logout, setUser } = useAuth();
   const [view, setView] = useState<'home' | 'history'>('home');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
@@ -146,7 +146,12 @@ export default function App() {
           });
         } catch (saveErr) {
           console.error('Failed to save history:', saveErr);
-          notify('error', '分析結果を履歴に保存できませんでした。');
+          if (isUnauthorized(saveErr)) {
+            setUser(null);
+            notify('error', 'ログイン情報を確認できなかったため、履歴に保存できませんでした。もう一度ログインしてください。');
+          } else {
+            notify('error', '分析結果を履歴に保存できませんでした。');
+          }
         }
       }
     } catch (e: unknown) {
