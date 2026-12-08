@@ -28,12 +28,14 @@ def analyze_macro() -> MacroResult:
     for key, attr in [("wti", "oil_sigma"), ("gold", "gold_sigma")]:
         s = data.get(key)
         if s is not None and len(s) >= 20:
-            mean_5d = float(s.tail(5).mean())
-            std_20d = float(s.tail(20).std())
+            # 直近20日の平均・標準偏差に対する現在値の乖離（Zスコア）。急騰・急落の両方を検知する。
+            window = s.tail(20)
+            mean_20d = float(window.mean())
+            std_20d = float(window.std())
             current = float(s.iloc[-1])
-            sigma = (current - mean_5d) / std_20d if std_20d > 0 else 0.0
+            sigma = (current - mean_20d) / std_20d if std_20d > 0 else 0.0
             setattr(result, attr, round(sigma, 2))
-            if sigma >= 2.0:
+            if abs(sigma) >= 2.0:
                 result.commodity_alert = True
 
     nk = data.get("nikkei")

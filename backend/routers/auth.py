@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import db_models
@@ -57,7 +58,13 @@ def signup(user: UserCreate, request: Request, db: Session = Depends(get_db)):
         token_version=1,
     )
     db.add(new_user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 同名ユーザーの同時登録（レースコンディション）で一意制約に違反した場合
+        db.rollback()
+        log_audit_event("signup", outcome="failure", client_ip=client_ip, username=user.username, detail="duplicate_username")
+        raise HTTPException(status_code=400, detail="このユーザー名は既に使用されています")
     db.refresh(new_user)
 
     log_audit_event("signup", outcome="success", client_ip=client_ip, user_id=str(new_user.id), username=new_user.username)

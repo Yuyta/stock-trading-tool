@@ -1,7 +1,7 @@
 import logging
 import pandas as pd
 from models import TechnicalResult
-from services.analysis.utils import clamp, is_valid, safe_round
+from services.analysis.utils import clamp, is_valid, safe_round, wilder_rsi
 
 logger = logging.getLogger(__name__)
 
@@ -31,19 +31,21 @@ def analyze_technical(price_df: pd.DataFrame, trade_style: str) -> TechnicalResu
         ema20 = closes.ewm(span=20, adjust=False).mean()
         ema50 = closes.ewm(span=50, adjust=False).mean()
         ema75 = closes.ewm(span=75, adjust=False).mean()
-        ema200 = closes.ewm(span=200, adjust=False).mean() if len(closes) >= 200 else ema75
+        has_ema200 = len(closes) >= 200
+        ema200 = closes.ewm(span=200, adjust=False).mean() if has_ema200 else None
 
         e9 = float(ema9.iloc[-1])
         e20 = float(ema20.iloc[-1])
         e50 = float(ema50.iloc[-1])
         e75 = float(ema75.iloc[-1])
-        e200 = float(ema200.iloc[-1])
+        e200 = float(ema200.iloc[-1]) if ema200 is not None else None
 
         result.ema9 = safe_round(e9, 2)
         result.ema20 = safe_round(e20, 2)
         result.ema50 = safe_round(e50, 2)
         result.ema75 = safe_round(e75, 2)
-        result.ema200 = safe_round(e200, 2)
+        # 200本未満では EMA200 を算出できないため None とする（EMA75 での代用は誤判定の原因になる）
+        result.ema200 = safe_round(e200, 2) if e200 is not None else None
         result.above_ema75 = cur > e75
 
         if len(ema9) >= 2:
@@ -64,10 +66,10 @@ def analyze_technical(price_df: pd.DataFrame, trade_style: str) -> TechnicalResu
             data_missing += 5.0
             reasons.append("・ RSデータ（直近20日）不足")
 
-        # 2. Relative Volume RVOL (10点)
+        # 2. Relative Volume RVOL (10点) — 当日を除く直近20本の平均出来高と比較
         rvol = None
-        if len(volumes) >= 20:
-            avg_vol_20 = float(volumes.tail(20).mean())
+        if len(volumes) >= 21:
+            avg_vol_20 = float(volumes.iloc[-21:-1].mean())
             if avg_vol_20 > 0:
                 rvol = float(volumes.iloc[-1]) / avg_vol_20
                 result.volume_ratio = safe_round(rvol, 2)
@@ -90,7 +92,7 @@ def analyze_technical(price_df: pd.DataFrame, trade_style: str) -> TechnicalResu
 
         # 3. スタイル別トレンド (15点)
         if trade_style == "long_hold":
-            if len(closes) >= 200:
+            if has_ema200 and e200 is not None:
                 if cur > e200:
                     score += 8.0
                     reasons.append("✅ 200日移動平均線上（長期上昇トレンド）")
@@ -168,11 +170,7 @@ def analyze_technical(price_df: pd.DataFrame, trade_style: str) -> TechnicalResu
                 reasons.append("・ 短期トレンド(50本)データ不足")
 
         # 4. RSI (5点)
-        delta = closes.diff()
-        gain = delta.clip(lower=0).rolling(14).mean()
-        loss = (-delta).clip(lower=0).rolling(14).mean()
-        rs = gain / (loss + 1e-9)
-        rsi_ser = 100.0 - 100.0 / (1.0 + rs)
+        rsi_ser = wilder_rsi(closes, 14)
         rsi = float(rsi_ser.iloc[-1])
         result.rsi = safe_round(rsi, 1)
 

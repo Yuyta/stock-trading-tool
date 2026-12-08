@@ -2,7 +2,7 @@ from typing import Any, Dict, Optional
 import pandas as pd
 
 from models import AccumulationResult, MacroResult
-from services.analysis.utils import clamp, is_valid
+from services.analysis.utils import clamp, is_valid, sector_matches, wilder_rsi
 
 
 def _get_signal_label(score: float, style: str) -> Optional[str]:
@@ -79,11 +79,7 @@ def analyze_accumulation(
     ema5 = closes.ewm(span=5, adjust=False).mean()
     ema20 = closes.ewm(span=20, adjust=False).mean()
 
-    delta = closes.diff()
-    gain = delta.clip(lower=0).rolling(14).mean()
-    loss = (-delta).clip(lower=0).rolling(14).mean()
-    rs = gain / (loss + 1e-9)
-    rsi_ser = 100.0 - 100.0 / (1.0 + rs)
+    rsi_ser = wilder_rsi(closes, 14)
 
     # 1. ダイバージェンス
     div_score = 0.0
@@ -116,9 +112,10 @@ def analyze_accumulation(
     # 2. セクター乖離
     sec_score = 0.0
     sector_name = fund_data.get("sector") if fund_data else None
+    industry_name = fund_data.get("industry") if fund_data else None
     macro_strong = macro.strong_sectors if hasattr(macro, "strong_sectors") else []
     if is_valid(sector_name) and macro_strong and len(closes) >= 20 and float(closes.iloc[-20]) > 0:
-        is_strong_sector = any(s.lower() in str(sector_name).lower() for s in macro_strong)
+        is_strong_sector = sector_matches(macro_strong, sector_name, industry_name, jp_stock)
         perf = (float(closes.iloc[-1]) / float(closes.iloc[-20]) - 1.0) * 100.0
         if is_strong_sector and -3.0 <= perf <= 0.0:
             sec_score = w["sec"] * 1.0

@@ -77,12 +77,13 @@ def search_ticker(request: Request, q: str = Query(default="", max_length=50)):
     except Exception as exc:
         logger.error("yfinance search failed for '%s': %s", cleaned_q, type(exc).__name__)
 
-    if re.match(r"^\d{4}$", cleaned_q):
-        found_jp = any(r["symbol"] == f"{cleaned_q}.T" for r in results)
+    if re.match(r"^\d[0-9A-Za-z]\d[0-9A-Za-z]$", cleaned_q):
+        jp_code = cleaned_q.upper()
+        found_jp = any(r["symbol"] == f"{jp_code}.T" for r in results)
         if not found_jp:
             results.insert(0, {
-                "symbol": f"{cleaned_q}.T",
-                "name": f"日本株 {cleaned_q}",
+                "symbol": f"{jp_code}.T",
+                "name": f"日本株 {jp_code}",
                 "exchange": "TSE",
                 "type": "EQUITY",
             })

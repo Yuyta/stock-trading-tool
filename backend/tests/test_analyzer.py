@@ -225,3 +225,78 @@ def test_accumulation_penalty_applied_before_integration(mock_price_df, mock_mac
     )
     if not acc.stopped and len(acc.triggered_conditions) < 3:
         assert acc.is_reliable is False
+
+
+def test_sector_matching_maps_macro_labels_to_yfinance_sectors():
+    """マクロのセクターラベル(ETF名/日本語業種)が yfinance の sector/industry と照合されること"""
+    from services.analysis.utils import sector_matches
+
+    assert sector_matches(["XLK"], "Technology", "Consumer Electronics", jp_stock=False)
+    assert sector_matches(["銀行"], "Financial Services", "Banks - Regional", jp_stock=True)
+    assert sector_matches(["半導体"], "Technology", "Semiconductor Equipment & Materials", jp_stock=True)
+    # 日本株には米国ETFラベルを、米国株には日本の業種ラベルを適用しない
+    assert not sector_matches(["XLF"], "Financial Services", "Banks - Regional", jp_stock=True)
+    assert not sector_matches(["銀行"], "Financial Services", "Banks - Diversified", jp_stock=False)
+    assert not sector_matches(["XLE"], None, None, jp_stock=False)
+
+
+def test_jp_symbol_detection_supports_alphanumeric_codes():
+    """東証の英字入り新コード（例: 130A）も日本株として扱い .T に正規化すること"""
+    from data_fetcher import is_jp_stock, normalize_jp_symbol
+
+    assert is_jp_stock("7203") and is_jp_stock("7203.T") and is_jp_stock("130A")
+    assert not is_jp_stock("AAPL") and not is_jp_stock("NVDA")
+    assert normalize_jp_symbol("7203") == "7203.T"
+    assert normalize_jp_symbol("7203.JP") == "7203.T"
+    assert normalize_jp_symbol("130a") == "130A.T"
+    assert normalize_jp_symbol("AAPL") == "AAPL"
+
+
+def test_technical_ema200_is_none_when_history_is_short(mock_price_df):
+    """200本未満のデータでは EMA200 を EMA75 で代用せず None を返すこと"""
+    from services.analysis.technical import analyze_technical
+
+    short = analyze_technical(mock_price_df.tail(120), "swing")
+    assert short.ema200 is None
+    assert short.ema75 is not None
+
+    full = analyze_technical(mock_price_df, "swing")
+    assert full.ema200 is not None
+
+
+def test_wilder_rsi_bounds_and_direction():
+    """RSI が 0〜100 に収まり、上昇一辺倒では高く・下落一辺倒では低くなること"""
+    from services.analysis.utils import wilder_rsi
+
+    up = wilder_rsi(pd.Series([float(i) for i in range(1, 60)]))
+    down = wilder_rsi(pd.Series([float(i) for i in range(60, 1, -1)]))
+    assert 95 <= up.iloc[-1] <= 100
+    assert 0 <= down.iloc[-1] <= 5
+
+
+def test_news_count_24h_parses_iso_and_rfc822_dates():
+    """yfinance新形式(ISO8601)とRSS(RFC822)の公開日時から24時間以内の件数を数えること"""
+    from email.utils import format_datetime
+    from datetime import timezone
+    from data_fetcher import _count_recent, _parse_epoch
+
+    now = datetime.now(timezone.utc)
+    stamps = [
+        _parse_epoch((now - timedelta(hours=2)).isoformat()),
+        _parse_epoch(format_datetime(now - timedelta(hours=5))),
+        _parse_epoch((now - timedelta(days=3)).isoformat()),
+        _parse_epoch("not a date"),
+        _parse_epoch(None),
+    ]
+    assert _count_recent(stamps) == 2
+
+
+def test_commodity_alert_detects_sharp_drop():
+    """原油・金の急落（-2σ）も急変として検知されること"""
+    from services.analysis.macro import analyze_macro
+
+    oil = pd.Series([80.0 + (i % 2) * 0.5 for i in range(30)] + [70.0])
+    with patch("services.analysis.macro.fetch_macro_data", return_value={"wti": oil}):
+        macro = analyze_macro()
+    assert macro.oil_sigma is not None and macro.oil_sigma <= -2.0
+    assert macro.commodity_alert is True

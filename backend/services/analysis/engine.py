@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from data_fetcher import fetch_fundamentals, fetch_price_history, is_jp_stock
+from data_fetcher import fetch_fundamentals, fetch_price_history, is_jp_stock, normalize_jp_symbol
 from models import (
     AnalysisResult,
     AnalyzeRequest,
@@ -24,7 +24,7 @@ from services.analysis.macro import analyze_macro
 from services.analysis.qualitative import score_qualitative
 from services.analysis.risk import build_risk_info
 from services.analysis.technical import analyze_technical
-from services.analysis.utils import clamp
+from services.analysis.utils import clamp, sector_matches
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +135,9 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
     has_jquants = bool(request.jquants_refresh_token)
     has_gemini = bool(request.gemini_api_key)
     jp_stock = is_jp_stock(symbol)
+    if jp_stock:
+        # "7203" / "7203.JP" → "7203.T" に統一（フロントの通貨判定・履歴の表記ゆれ防止）
+        symbol = normalize_jp_symbol(symbol)
 
     if request.trade_style == "day":
         analysis_mode = "デイトレモード"
@@ -376,6 +379,8 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
         final_signal = "Sell / Avoid"
 
     # === スタイル別制約の適用 ===
+    # いずれかの制約で Strong Buy が抑制された場合、後段のセクター補正で再び Strong Buy に戻さない
+    strong_buy_capped = False
     # 前日比モメンタムは「減衰前の生スコア同士」で比較（バグ修正）
     l3_prev_score = raw_l3_today
     if len(price_df) >= 2:
@@ -385,29 +390,39 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
 
     if request.trade_style == "long_hold":
         # 長期保有では将来性・財務健全性・配当持続性に基づく制約のみ適用
+        if fundamental.future_outlook and "慎重" in fundamental.future_outlook:
+            strong_buy_capped = True
         if fundamental.future_outlook and "慎重" in fundamental.future_outlook and final_signal == "Strong Buy":
             final_signal = "Buy"
             fundamental.reasons.append("⚠️ 将来性・財務健全性が慎重評価のため Strong Buy を Buy に制限")
+        if income and income.dividend_cut_recent:
+            strong_buy_capped = True
         if income and income.dividend_cut_recent and final_signal == "Strong Buy":
             final_signal = "Buy"
             income.reasons.append("⚠️ 直近減配傾向があるため Strong Buy を Buy に制限")
         if technical.rsi is not None and technical.rsi >= 75:
+            strong_buy_capped = True
             if final_signal == "Strong Buy":
                 final_signal = "Buy"
             technical.reasons.append(f"⚠️ RSI高水準({technical.rsi:.0f})のため高値掴み回避として1段階引き下げ")
     else:
         # 短期・スイング向け制約
+        if l6_score < 20:
+            strong_buy_capped = True
         if l6_score < 20 and final_signal == "Strong Buy":
             final_signal = "Buy"
             technical.reasons.append("⚠️ 先回りスコア不足(20未満)のため上限をBuyに制限")
 
         if technical.rsi is not None and technical.rsi >= 70:
+            strong_buy_capped = True
             if final_signal == "Strong Buy":
                 final_signal = "Buy"
             elif final_signal == "Buy":
                 final_signal = "Hold"
             technical.reasons.append(f"⚠️ RSI過熱({technical.rsi:.0f})のため判定を1段階引き下げ")
 
+        if score_momentum <= 0:
+            strong_buy_capped = True
         if final_signal == "Strong Buy" and score_momentum <= 0:
             final_signal = "Buy"
             technical.reasons.append("⚠️ テクニカル勢いが前日比で増加していないため Strong Buy を制限")
@@ -439,12 +454,13 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
     # セクター流入・流出補正
     sector_match = None
     sector_name = fund_data.get("sector") if fund_data else None
+    industry_name = fund_data.get("industry") if fund_data else None
     if sector_name and (macro.strong_sectors or macro.weak_sectors):
-        is_strong = any(s.lower() in str(sector_name).lower() for s in macro.strong_sectors)
-        is_weak = any(s.lower() in str(sector_name).lower() for s in macro.weak_sectors)
+        is_strong = sector_matches(macro.strong_sectors, sector_name, industry_name, jp_stock)
+        is_weak = sector_matches(macro.weak_sectors, sector_name, industry_name, jp_stock)
         if is_strong:
             sector_match = True
-            if final_signal == "Buy":
+            if final_signal == "Buy" and not strong_buy_capped:
                 final_signal = "Strong Buy"
             elif final_signal == "Hold":
                 final_signal = "Buy"

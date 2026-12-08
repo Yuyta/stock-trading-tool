@@ -60,10 +60,13 @@ def get_histories(
     if symbol:
         cleaned = symbol.strip()
         if cleaned:
+            # LIKE のワイルドカード（% _）をエスケープし、入力を文字列リテラルとして検索する
+            escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
             query = query.filter(
                 or_(
-                    db_models.AnalysisHistory.symbol.ilike(f"%{cleaned}%"),
-                    db_models.AnalysisHistory.symbol_name.ilike(f"%{cleaned}%"),
+                    db_models.AnalysisHistory.symbol.ilike(pattern, escape="\\"),
+                    db_models.AnalysisHistory.symbol_name.ilike(pattern, escape="\\"),
                 )
             )
 
