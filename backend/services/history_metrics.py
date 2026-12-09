@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-METRICS_VERSION = 1
+METRICS_VERSION = 2
 
 # (キー, 表示名, スコアのフィールド名)
 LAYER_DEFS = (
@@ -52,6 +52,7 @@ def extract_metrics(result: Dict[str, Any]) -> Dict[str, Any]:
     technical = _section(result, "technical")
     accumulation = _section(result, "accumulation")
     macro = _section(result, "macro")
+    risk = _section(result, "risk")
 
     score_pct = _num(result.get("normalized_score"))
     if score_pct is None:
@@ -92,6 +93,8 @@ def extract_metrics(result: Dict[str, Any]) -> Dict[str, Any]:
         "layers": layers,
         "acc_conditions": conditions,
         "macro_passed": macro_passed if isinstance(macro_passed, bool) else None,
+        # 損切り目安（保有銘柄の評価で使う）。v1 の行には無い
+        "stop_base": _num(risk.get("trailing_stop_base")),
     }
 
 

@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { BarChart3, AlertCircle } from 'lucide-react';
-import { AnalysisResult, AppSettings, HistoryComparison, HistorySaveResponse, TradeStyle } from './types';
+import { BarChart3, AlertCircle, Eye } from 'lucide-react';
+import { AnalysisResult, AppSettings, AppView, HistoryComparison, TradeStyle } from './types';
+import { analyzeSymbol, saveAnalysisHistory } from './api/analysis';
 import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
 import { PasskeyModal } from './PasskeyModal';
 import { History } from './History';
+import { Watchlist } from './Watchlist';
 import { apiFetch, isUnauthorized } from './api/client';
 import { Header } from './components/Header';
 import { SearchSection } from './components/SearchSection';
@@ -70,7 +72,7 @@ export default function App() {
   const [showAuth, setShowAuth] = useState(false);
   const [showPasskeys, setShowPasskeys] = useState(false);
   const { user, logout, setUser } = useAuth();
-  const [view, setView] = useState<'home' | 'history'>('home');
+  const [view, setView] = useState<AppView>('home');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
@@ -120,36 +122,14 @@ export default function App() {
     setComparison(null);
     setError(null);
     try {
-      const data = await apiFetch<AnalysisResult>('/api/analyze', {
-        method: 'POST',
-        body: JSON.stringify({
-          symbol: currentSymbol.trim().toUpperCase(),
-          timeframe,
-          trade_style: tradeStyle,
-          jquants_refresh_token: settings.jquantsRefreshToken || undefined,
-          gemini_api_key: settings.geminiApiKey || undefined,
-        }),
-      });
+      const data = await analyzeSymbol({ symbol: currentSymbol, timeframe, tradeStyle, settings });
       setResult(data);
       setSymbol(data.symbol); // 正しいシンボル（例: 7867）に更新
 
       // ログイン中なら履歴を保存
       if (user) {
         try {
-          const saved = await apiFetch<HistorySaveResponse>('/api/history', {
-            method: 'POST',
-            requireCsrf: true,
-            body: JSON.stringify({
-              symbol: data.symbol,
-              symbol_name: data.symbol_name,
-              trade_style: data.trade_style,
-              signal: data.signal,
-              total_score: data.total_score,
-              max_score: data.max_score,
-              analysis_mode: data.analysis_mode,
-              result_json: JSON.stringify(data)
-            }),
-          });
+          const saved = await saveAnalysisHistory(data);
           setComparison(saved.comparison ?? null);
         } catch (saveErr) {
           console.error('Failed to save history:', saveErr);
@@ -165,6 +145,38 @@ export default function App() {
       setError(e instanceof Error ? e.message : '通信エラー');
     } finally {
       setIsAnalyzing(false);
+    }
+  };
+
+  /** 履歴・ウォッチリストから選んだ結果を分析画面に表示する */
+  const showResult = (res: AnalysisResult, previousComparison: HistoryComparison | null) => {
+    setResult(res);
+    setComparison(previousComparison);
+    setError(null);
+    setView('home');
+    // スムーズに結果パネルへスクロール
+    setTimeout(() => {
+      const resultsPanel = document.querySelector('.result-panel');
+      resultsPanel?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
+  };
+
+  const addToWatchlist = async () => {
+    if (!result) return;
+    try {
+      await apiFetch('/api/watchlist', {
+        method: 'POST',
+        requireCsrf: true,
+        body: JSON.stringify({ symbol: result.symbol, symbol_name: result.symbol_name }),
+      });
+      notify('success', `${result.symbol} をウォッチリストに追加しました。`);
+    } catch (e) {
+      if (isUnauthorized(e)) {
+        setUser(null);
+        notify('error', 'ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
+      notify('error', e instanceof Error ? e.message : 'ウォッチリストに追加できませんでした。');
     }
   };
 
@@ -386,19 +398,9 @@ export default function App() {
 
       <main className="main-content">
         {view === 'history' ? (
-          <History
-            onBack={() => setView('home')}
-            onSelectDetail={(res, previousComparison) => {
-              setResult(res);
-              setComparison(previousComparison);
-              setView('home');
-              // スムーズに結果パネルへスクロール
-              setTimeout(() => {
-                const resultsPanel = document.querySelector('.result-panel');
-                resultsPanel?.scrollIntoView({ behavior: 'smooth' });
-              }, 100);
-            }}
-          />
+          <History onBack={() => setView('home')} onSelectDetail={showResult} onNotify={notify} />
+        ) : view === 'watchlist' ? (
+          <Watchlist settings={settings} onBack={() => setView('home')} onOpenResult={showResult} onNotify={notify} />
         ) : (
           <>
             <div>
@@ -426,6 +428,12 @@ export default function App() {
                   <AlertCircle className="card-icon" />
                   <span>AI 判定結果</span>
                 </div>
+                {user && result && !isAnalyzing && (
+                  <button type="button" className="button secondary small" onClick={() => { void addToWatchlist(); }}>
+                    <Eye size={15} />
+                    <span>ウォッチリストに追加</span>
+                  </button>
+                )}
               </div>
 
               {!result && !isAnalyzing && !error && (

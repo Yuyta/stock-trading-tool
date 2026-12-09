@@ -300,3 +300,26 @@ export interface PerformanceResponse {
   items: PerformanceItem[];
   my_score?: MyScorePerformance | null;
 }
+
+// ===== 画面 =====
+
+export type AppView = 'home' | 'history' | 'watchlist' | 'portfolio';
+
+// ===== ウォッチリスト =====
+
+export interface LatestAnalysis {
+  history_id: string;
+  trade_style: string;
+  signal: string;
+  score_pct?: number | null;
+  price?: number | null;
+  created_at: string;
+}
+
+export interface WatchlistItem {
+  id: string;
+  symbol: string;
+  symbol_name?: string | null;
+  created_at: string;
+  latest: LatestAnalysis[];
+}

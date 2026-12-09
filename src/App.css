@@ -2387,3 +2387,43 @@
     justify-content: flex-start;
   }
 }
+
+/* ===== ウォッチリスト ===== */
+.watchlist-add {
+  margin: 1rem 0 0.75rem;
+}
+
+.watchlist-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.watchlist-note {
+  margin: 0.5rem 0 1rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.watchlist-item.signal-changed {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+
+.watchlist-error {
+  color: var(--danger) !important;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-signal.muted {
+  color: var(--text-secondary);
+}
+
+.history-score .delta-badge {
+  margin-left: 0.35rem;
+}

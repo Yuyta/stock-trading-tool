@@ -11,18 +11,26 @@ import {
   LogOut,
   UserX,
   KeyRound,
+  Eye,
 } from 'lucide-react';
-import { AppSettings, User } from '../types';
+import type { LucideIcon } from 'lucide-react';
+import { AppSettings, AppView, User } from '../types';
+
+/** ログインユーザー向けの画面（表示順） */
+const MEMBER_VIEWS: { view: AppView; label: string; icon: LucideIcon }[] = [
+  { view: 'history', label: '判定履歴・答え合わせ', icon: Clock },
+  { view: 'watchlist', label: 'ウォッチリスト', icon: Eye },
+];
 
 interface HeaderProps {
   backendOnline: boolean | null;
   settings: AppSettings;
   user: User | null;
-  view: 'home' | 'history';
+  view: AppView;
   isMenuOpen: boolean;
   onToggleMenu: () => void;
   onCloseMenu: () => void;
-  onNavigate: (view: 'home' | 'history') => void;
+  onNavigate: (view: AppView) => void;
   onOpenAuth: () => void;
   onOpenSettings: () => void;
   onOpenPasskeys: () => void;
@@ -102,20 +110,34 @@ export function Header({
       {isMenuOpen && (
         <div className="menu-push">
           <div className="menu-items-grid">
-            {user && (
+            {view !== 'home' && (
               <button
                 type="button"
-                className={`menu-item ${view === 'history' ? 'active' : ''}`}
+                className="menu-item"
                 onClick={() => {
-                  onNavigate(view === 'home' ? 'history' : 'home');
+                  onNavigate('home');
                   onCloseMenu();
                 }}
               >
-                {view === 'home' ? <Clock size={18} /> : <BarChart3 size={18} />}
-                <span>{view === 'home' ? '判定履歴を見る' : '分析画面へ戻る'}</span>
+                <BarChart3 size={18} />
+                <span>分析画面へ戻る</span>
               </button>
             )}
-
+            {user &&
+              MEMBER_VIEWS.map(({ view: target, label, icon: Icon }) => (
+                <button
+                  key={target}
+                  type="button"
+                  className={`menu-item ${view === target ? 'active' : ''}`}
+                  onClick={() => {
+                    onNavigate(target);
+                    onCloseMenu();
+                  }}
+                >
+                  <Icon size={18} />
+                  <span>{label}</span>
+                </button>
+              ))}
             {user && (
               <button
                 type="button"

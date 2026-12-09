@@ -482,3 +482,44 @@ class PerformanceResponse(BaseModel):
     groups: List[PerformanceGroup]
     items: List[PerformanceItem]
     my_score: Optional[MyScorePerformance] = None
+
+
+# ===== ウォッチリスト =====
+
+def _clean_symbol(v: str) -> str:
+    cleaned = v.strip().upper()
+    if not _SYMBOL_RE.match(cleaned):
+        raise ValueError("銘柄コードの形式が不正です（半角英数字および . - ^ = のみ15文字以内）")
+    return cleaned
+
+
+def _clean_text(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    cleaned = "".join(ch for ch in v if ch.isprintable() or ch == "\n").strip()
+    return cleaned or None
+
+
+class WatchlistCreate(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=15)
+    symbol_name: Optional[str] = Field(default=None, max_length=200)
+
+    _symbol = field_validator("symbol")(classmethod(lambda cls, v: _clean_symbol(v)))
+    _name = field_validator("symbol_name")(classmethod(lambda cls, v: _clean_text(v)))
+
+
+class LatestAnalysis(BaseModel):
+    history_id: uuid.UUID
+    trade_style: str
+    signal: str
+    score_pct: Optional[float] = None
+    price: Optional[float] = None
+    created_at: UtcDatetime
+
+
+class WatchlistItemOut(BaseModel):
+    id: uuid.UUID
+    symbol: str
+    symbol_name: Optional[str] = None
+    created_at: UtcDatetime
+    latest: List[LatestAnalysis] = []  # 投資スタイルごとの最新の分析
