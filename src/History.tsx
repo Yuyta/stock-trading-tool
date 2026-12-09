@@ -15,6 +15,7 @@ import {
   Target,
   NotebookPen,
   X,
+  Columns3,
 } from 'lucide-react';
 import { AnalysisHistory, AnalysisHistoryDetail, AnalysisResult, HistoryComparison } from './types';
 import { apiFetch, isUnauthorized } from './api/client';
@@ -24,6 +25,9 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { ScoreTimeline, TimelineTarget } from './components/ScoreTimeline';
 import { PerformancePanel } from './components/PerformancePanel';
 import { NoteEditorModal } from './components/NoteEditorModal';
+import { CompareEntry, StockCompare } from './components/StockCompare';
+
+const MAX_COMPARE = 4;
 
 interface HistoryProps {
   onBack: () => void;
@@ -56,6 +60,10 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<AnalysisHistory | null>(null);
   const [isSavingNote, setIsSavingNote] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isComparing, setIsComparing] = useState(false);
+  const [compareEntries, setCompareEntries] = useState<CompareEntry[] | null>(null);
 
   const fetchHistories = useCallback(async () => {
     setIsLoading(true);
@@ -156,6 +164,44 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     fetchHistories();
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= MAX_COMPARE) {
+        onNotify?.('info', `比較できるのは${MAX_COMPARE}件までです`);
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  /** 選んだ履歴の詳細を取得して比較パネルを開く（一覧には result_json が含まれないため） */
+  const startCompare = async () => {
+    setIsComparing(true);
+    try {
+      const details = await Promise.all(
+        selectedIds.map((id) => apiFetch<AnalysisHistoryDetail>(`/api/history/${id}`)),
+      );
+      const entries: CompareEntry[] = [];
+      for (const detail of details) {
+        const parsed = safeParseResult(detail.result_json);
+        if (parsed) entries.push({ id: detail.id, createdAt: detail.created_at, result: parsed });
+      }
+      setCompareEntries(entries);
+      setCompareMode(false);
+      setSelectedIds([]);
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        setUser(null);
+        setError('ログインの有効期限が切れたか、ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
+      onNotify?.('error', err instanceof Error ? err.message : '比較データの取得に失敗しました');
+    } finally {
+      setIsComparing(false);
+    }
   };
 
   const toggleSort = (field: 'created_at' | 'symbol') => {
@@ -281,8 +327,38 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
               銘柄
               {sortBy === 'symbol' && <ArrowUpDown size={12} className={sortOrder} />}
             </button>
+            <button
+              type="button"
+              className={`sort-tab ${compareMode ? 'active' : ''}`}
+              aria-pressed={compareMode}
+              onClick={() => {
+                setCompareMode((v) => !v);
+                setSelectedIds([]);
+              }}
+            >
+              <Columns3 size={14} />
+              比較
+            </button>
           </div>
         </div>
+
+        {compareMode && (
+          <div className="compare-bar">
+            <span>比較する分析を{MAX_COMPARE}件まで選んでください（{selectedIds.length}件選択中）</span>
+            <button
+              type="button"
+              className="button small"
+              disabled={selectedIds.length < 2 || isComparing}
+              onClick={() => { void startCompare(); }}
+            >
+              {isComparing ? '読み込み中...' : '比較する'}
+            </button>
+          </div>
+        )}
+
+        {compareEntries && (
+          <StockCompare entries={compareEntries} onClose={() => setCompareEntries(null)} />
+        )}
 
         {tagFilter && (
           <div className="tag-filter-row">
@@ -328,10 +404,23 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
               return (
                 <div
                   key={item.id}
-                  className={`history-item glass-panel hover-effect ${openingId === item.id ? 'is-opening' : ''}`}
+                  className={`history-item glass-panel hover-effect ${openingId === item.id ? 'is-opening' : ''} ${selectedIds.includes(item.id) ? 'is-selected' : ''}`}
                   aria-busy={openingId === item.id}
-                  onClick={() => { void openDetail(item.id); }}
+                  onClick={() => {
+                    if (compareMode) toggleSelected(item.id);
+                    else void openDetail(item.id);
+                  }}
                 >
+                  {compareMode && (
+                    <input
+                      type="checkbox"
+                      className="compare-checkbox"
+                      checked={selectedIds.includes(item.id)}
+                      onChange={() => toggleSelected(item.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`${item.symbol} を比較対象にする`}
+                    />
+                  )}
                   <div className="history-item-main">
                     <div className="history-item-info">
                       <div className="history-item-top">
