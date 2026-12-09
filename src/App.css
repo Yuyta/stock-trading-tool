@@ -2538,3 +2538,86 @@
 .compare-table th {
   white-space: nowrap;
 }
+
+/* ===== 保有銘柄 ===== */
+.holding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.holding-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.holding-form-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.portfolio-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.portfolio-total-card {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.portfolio-total-value {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 0.2rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.portfolio-total-pl,
+.portfolio-pl {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.portfolio-total-pl.up,
+.portfolio-pl.up {
+  color: var(--success);
+}
+
+.portfolio-total-pl.down,
+.portfolio-pl.down {
+  color: var(--danger);
+}
+
+.portfolio-table tr.has-alert td:first-child {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+
+.portfolio-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--warning);
+}
+
+.portfolio-actions {
+  white-space: nowrap;
+}
+
+.portfolio-actions .button {
+  margin-left: 0.25rem;
+}
+
+@media (max-width: 768px) {
+  .holding-form-row {
+    grid-template-columns: 1fr;
+  }
+}

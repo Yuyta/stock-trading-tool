@@ -1,7 +1,7 @@
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
@@ -577,3 +577,80 @@ class WatchlistItemOut(BaseModel):
     symbol_name: Optional[str] = None
     created_at: UtcDatetime
     latest: List[LatestAnalysis] = []  # 投資スタイルごとの最新の分析
+
+
+# ===== 保有銘柄 =====
+
+HOLDING_NOTE_MAX_LENGTH = 200
+_MAX_AMOUNT = 1_000_000_000
+
+
+def _validate_acquired_on(v: Optional[date]) -> Optional[date]:
+    if v is not None and v > date.today():
+        raise ValueError("取得日に未来の日付は指定できません")
+    return v
+
+
+class HoldingCreate(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=15)
+    symbol_name: Optional[str] = Field(default=None, max_length=200)
+    quantity: float = Field(..., gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    avg_cost: float = Field(..., gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    acquired_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=HOLDING_NOTE_MAX_LENGTH)
+
+    _symbol = field_validator("symbol")(classmethod(lambda cls, v: _clean_symbol(v)))
+    _texts = field_validator("symbol_name", "note")(classmethod(lambda cls, v: _clean_text(v)))
+    _acquired = field_validator("acquired_on")(classmethod(lambda cls, v: _validate_acquired_on(v)))
+
+
+class HoldingUpdate(BaseModel):
+    """送られた項目だけ更新する（銘柄コードは変更不可）。"""
+
+    quantity: Optional[float] = Field(default=None, gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    avg_cost: Optional[float] = Field(default=None, gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    acquired_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=HOLDING_NOTE_MAX_LENGTH)
+
+    _texts = field_validator("note")(classmethod(lambda cls, v: _clean_text(v)))
+    _acquired = field_validator("acquired_on")(classmethod(lambda cls, v: _validate_acquired_on(v)))
+
+
+class HoldingOut(BaseModel):
+    id: uuid.UUID
+    symbol: str
+    symbol_name: Optional[str] = None
+    currency: str
+    quantity: float
+    avg_cost: float
+    acquired_on: Optional[date] = None
+    note: Optional[str] = None
+    created_at: UtcDatetime
+    cost_basis: float
+    current_price: Optional[float] = None
+    price_date: Optional[date] = None
+    price_source: Optional[str] = None  # "close"（直近終値）| "analysis"（最新分析時の株価）
+    market_value: Optional[float] = None
+    unrealized_pl: Optional[float] = None
+    unrealized_pl_pct: Optional[float] = None
+    latest_signal: Optional[str] = None
+    latest_trade_style: Optional[str] = None
+    latest_analysis_at: Optional[UtcDatetime] = None
+    stop_base: Optional[float] = None
+    stop_distance_pct: Optional[float] = None  # 現在値から損切り目安までの距離（%）。マイナスなら割り込み
+    alerts: List[str] = []
+
+
+class PortfolioTotal(BaseModel):
+    currency: str
+    cost_basis: float
+    market_value: Optional[float] = None
+    unrealized_pl: Optional[float] = None
+    unrealized_pl_pct: Optional[float] = None
+    priced_count: int
+    holding_count: int
+
+
+class PortfolioOut(BaseModel):
+    holdings: List[HoldingOut]
+    totals: List[PortfolioTotal]

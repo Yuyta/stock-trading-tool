@@ -8,6 +8,7 @@ import { AuthModal } from './AuthModal';
 import { PasskeyModal } from './PasskeyModal';
 import { History } from './History';
 import { Watchlist } from './Watchlist';
+import { Portfolio } from './Portfolio';
 import { apiFetch, isUnauthorized } from './api/client';
 import { Header } from './components/Header';
 import { SearchSection } from './components/SearchSection';
@@ -159,6 +160,13 @@ export default function App() {
       const resultsPanel = document.querySelector('.result-panel');
       resultsPanel?.scrollIntoView({ behavior: 'smooth' });
     }, 100);
+  };
+
+  /** 保有銘柄などから選んだ銘柄を、今の投資スタイルで分析する */
+  const analyzeFromList = (target: string) => {
+    setView('home');
+    setSymbol(target);
+    void handleAnalyze(target);
   };
 
   const addToWatchlist = async () => {
@@ -401,6 +409,8 @@ export default function App() {
           <History onBack={() => setView('home')} onSelectDetail={showResult} onNotify={notify} />
         ) : view === 'watchlist' ? (
           <Watchlist settings={settings} onBack={() => setView('home')} onOpenResult={showResult} onNotify={notify} />
+        ) : view === 'portfolio' ? (
+          <Portfolio onBack={() => setView('home')} onAnalyzeSymbol={analyzeFromList} onNotify={notify} />
         ) : (
           <>
             <div>

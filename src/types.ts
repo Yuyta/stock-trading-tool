@@ -325,3 +325,45 @@ export interface WatchlistItem {
   created_at: string;
   latest: LatestAnalysis[];
 }
+
+// ===== 保有銘柄 =====
+
+export interface Holding {
+  id: string;
+  symbol: string;
+  symbol_name?: string | null;
+  currency: 'JPY' | 'USD' | string;
+  quantity: number;
+  avg_cost: number;
+  acquired_on?: string | null;
+  note?: string | null;
+  created_at: string;
+  cost_basis: number;
+  current_price?: number | null;
+  price_date?: string | null;
+  price_source?: 'close' | 'analysis' | null;
+  market_value?: number | null;
+  unrealized_pl?: number | null;
+  unrealized_pl_pct?: number | null;
+  latest_signal?: string | null;
+  latest_trade_style?: string | null;
+  latest_analysis_at?: string | null;
+  stop_base?: number | null;
+  stop_distance_pct?: number | null;
+  alerts: string[];
+}
+
+export interface PortfolioTotal {
+  currency: string;
+  cost_basis: number;
+  market_value?: number | null;
+  unrealized_pl?: number | null;
+  unrealized_pl_pct?: number | null;
+  priced_count: number;
+  holding_count: number;
+}
+
+export interface Portfolio {
+  holdings: Holding[];
+  totals: PortfolioTotal[];
+}

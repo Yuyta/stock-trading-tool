@@ -12,6 +12,7 @@ import {
   UserX,
   KeyRound,
   Eye,
+  Briefcase,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AppSettings, AppView, User } from '../types';
@@ -20,6 +21,7 @@ import { AppSettings, AppView, User } from '../types';
 const MEMBER_VIEWS: { view: AppView; label: string; icon: LucideIcon }[] = [
   { view: 'history', label: '判定履歴・答え合わせ', icon: Clock },
   { view: 'watchlist', label: 'ウォッチリスト', icon: Eye },
+  { view: 'portfolio', label: '保有銘柄', icon: Briefcase },
 ];
 
 interface HeaderProps {

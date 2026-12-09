@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, Uuid
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -24,6 +24,7 @@ class User(Base):
         order_by="WebAuthnCredential.created_at",
     )
     watchlist_items = relationship("WatchlistItem", back_populates="user", cascade="all, delete-orphan")
+    holdings = relationship("Holding", back_populates="user", cascade="all, delete-orphan")
 
 
 class AnalysisHistory(Base):
@@ -97,3 +98,21 @@ class WatchlistItem(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="watchlist_items")
+
+
+class Holding(Base):
+    """保有銘柄の記録（発注機能はなく、損益の確認だけに使う）。同じ銘柄を複数ロットで登録できる。"""
+
+    __tablename__ = "holdings"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    symbol = Column(String, nullable=False)
+    symbol_name = Column(String, nullable=True)
+    quantity = Column(Float, nullable=False)
+    avg_cost = Column(Float, nullable=False)  # 1株あたりの取得単価
+    acquired_on = Column(Date, nullable=True)
+    note = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", back_populates="holdings")
