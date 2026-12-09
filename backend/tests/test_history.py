@@ -198,6 +198,29 @@ def test_backfill_fills_missing_metrics(session_factory):
     db.close()
 
 
+def test_backfill_upgrades_outdated_metrics_version(session_factory):
+    """旧バージョン（v1: stop_base なし）の metrics は起動時に1回だけ作り直す"""
+    from services.history_metrics import METRICS_VERSION
+
+    db = session_factory()
+    user = db_models.User(username="dave", hashed_password="x")
+    db.add(user)
+    db.commit()
+    result = {**_result("Buy", 60, 100, 50, []), "risk": {"trailing_stop_base": 93.0}}
+    db.add(db_models.AnalysisHistory(
+        user_id=user.id, symbol="AAPL", trade_style="swing", signal="Buy", total_score=60, max_score=100,
+        analysis_mode="基本モード", result_json=json.dumps(result),
+        metrics_json=json.dumps({"v": 1, "price": 100.0}, separators=(",", ":")),
+    ))
+    db.commit()
+
+    assert backfill_history_metrics(db) == 1
+    assert backfill_history_metrics(db) == 0
+    metrics = json.loads(db.query(db_models.AnalysisHistory).one().metrics_json)
+    assert metrics["v"] == METRICS_VERSION and metrics["stop_base"] == 93.0
+    db.close()
+
+
 def test_schema_compatibility_adds_metrics_column_to_existing_table():
     engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
     with engine.begin() as conn:

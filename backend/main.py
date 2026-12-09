@@ -91,7 +91,7 @@ async def add_security_headers(request: Request, call_next):
 cors_kwargs = {
     "allow_origins": ALLOWED_ORIGINS,
     "allow_credentials": True,
-    "allow_methods": ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     "allow_headers": ["Content-Type", "Authorization", "X-CSRF-Token"],
 }
 if CORS_ORIGIN_REGEX:
