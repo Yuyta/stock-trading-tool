@@ -36,7 +36,16 @@ backend/
   * `/api/signup`: 新規ユーザー登録。
   * `/api/login`: ログインとJWTトークンの発行。
   * `/api/me`: 現在のログインユーザー情報取得。
-  * `/api/user` (DELETE): ユーザーアカウントの削除（退会）。関連する履歴も自動的に削除されます。
+  * `/api/user` (DELETE): ユーザーアカウントの削除（退会）。関連する履歴・パスキーも自動的に削除されます。
+* **パスキー（WebAuthn）エンドポイント** (`routers/passkeys.py`、`py_webauthn` を使用):
+  * `/api/passkeys/register/options` (POST, 要ログイン・CSRF): パスキー登録オプションの発行（discoverable credential 必須・UV preferred・登録済みパスキーは excludeCredentials）。
+  * `/api/passkeys/register/verify` (POST, 要ログイン・CSRF): 登録レスポンスの検証と保存。1ユーザー最大20件。
+  * `/api/passkeys` (GET, 要ログイン): 登録済みパスキー一覧。
+  * `/api/passkeys/{id}` (PATCH / DELETE, 要ログイン・CSRF): パスキー名の変更・削除。
+  * `/api/passkeys/login/options` (POST): ログイン用オプションの発行（allowCredentials 空 = ユーザー名入力不要）。
+  * `/api/passkeys/login/verify` (POST): 署名・Origin・RP ID・サインカウンタを検証し、パスワードログインと同じセッション Cookie を発行。
+  * チャレンジは `webauthn_challenges` テーブルに保存し、有効期限（既定300秒）付き・検証時に必ず削除（使い捨て）。登録・ログインとも IP 単位で 10回/分 のレート制限。
+  * 設定: `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_CHALLENGE_TTL_SECONDS`（README 参照）。本番で未設定の場合は 503 を返し、パスワードログインには影響しません。
 * **分析・履歴エンドポイント**:
   * `/api/analyze`: 銘柄判定の実行。
   * `/api/search`: 企業名や銘柄コードからシンボル候補を検索。
@@ -51,6 +60,8 @@ backend/
 * 詳細なテーブル定義やER図については、**[データベース仕様書](./db_spec.md)** を参照してください。
 * **User**: ユーザー名とハッシュ化されたパスワードを保持。
 * **AnalysisHistory**: ユーザーに紐付いた分析結果（銘柄、スタイル、判定、スコア、結果の詳細JSON）を保持。
+* **WebAuthnCredential**: ユーザーに紐付いたパスキー（公開鍵・サインカウンタ等）。1ユーザーにつき複数。
+* **WebAuthnChallenge**: パスキー登録・ログイン用の使い捨てチャレンジ。
 
 ### 3. `auth_utils.py`
 **役割：セキュリティ・認証**

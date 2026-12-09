@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Float, ForeignKey, Uuid
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Uuid
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -17,6 +17,12 @@ class User(Base):
 
     # リレーションシップとカスケード削除の設定
     histories = relationship("AnalysisHistory", back_populates="user", cascade="all, delete-orphan")
+    passkeys = relationship(
+        "WebAuthnCredential",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        order_by="WebAuthnCredential.created_at",
+    )
 
 
 class AnalysisHistory(Base):
@@ -35,4 +41,37 @@ class AnalysisHistory(Base):
     max_score = Column(Float, nullable=False)
     analysis_mode = Column(String, nullable=False)
     result_json = Column(String, nullable=False)  # JSON string of the full AnalysisResult
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class WebAuthnCredential(Base):
+    """ユーザーに紐づくパスキー（WebAuthn 公開鍵クレデンシャル）。1ユーザーにつき複数登録できる。"""
+
+    __tablename__ = "webauthn_credentials"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    credential_id = Column(String, unique=True, index=True, nullable=False)  # base64url
+    public_key = Column(LargeBinary, nullable=False)  # COSE 形式の公開鍵
+    sign_count = Column(BigInteger, default=0, nullable=False)
+    transports = Column(String, nullable=True)  # JSON 配列文字列（例: ["internal","hybrid"]）
+    name = Column(String, nullable=False)
+    aaguid = Column(String, nullable=True)
+    backed_up = Column(Boolean, default=False, nullable=False)  # 同期パスキー（iCloud キーチェーン等）か
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User", back_populates="passkeys")
+
+
+class WebAuthnChallenge(Base):
+    """パスキー登録・認証用のチャレンジ。短時間で失効し、検証時に削除される（使い捨て）。"""
+
+    __tablename__ = "webauthn_challenges"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    challenge = Column(String, nullable=False)  # base64url
+    purpose = Column(String, nullable=False)  # "registration" | "authentication"
+    user_id = Column(Uuid(as_uuid=True), nullable=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -2,7 +2,7 @@ import json
 import re
 import uuid
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -52,6 +52,61 @@ class AuthResponse(BaseModel):
     message: str
     user: UserOut
     token_type: str = "bearer"
+
+
+_PASSKEY_NAME_MAX = 64
+
+
+def _clean_passkey_name(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    # 制御文字を除去して前後空白を整える
+    cleaned = "".join(ch for ch in v if ch.isprintable()).strip()
+    return cleaned or None
+
+
+class PasskeyOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    created_at: Optional[datetime] = None
+    last_used_at: Optional[datetime] = None
+    backed_up: bool = False
+    transports: List[str] = []
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PasskeyOptionsResponse(BaseModel):
+    challenge_id: uuid.UUID
+    options: Dict[str, Any]
+
+
+class PasskeyRegistrationVerify(BaseModel):
+    challenge_id: uuid.UUID
+    credential: Dict[str, Any]
+    name: Optional[str] = Field(default=None, max_length=_PASSKEY_NAME_MAX)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_passkey_name(v)
+
+
+class PasskeyAuthenticationVerify(BaseModel):
+    challenge_id: uuid.UUID
+    credential: Dict[str, Any]
+
+
+class PasskeyRename(BaseModel):
+    name: str = Field(..., min_length=1, max_length=_PASSKEY_NAME_MAX)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        cleaned = _clean_passkey_name(v)
+        if not cleaned:
+            raise ValueError("パスキー名を入力してください")
+        return cleaned
 
 
 class Token(BaseModel):

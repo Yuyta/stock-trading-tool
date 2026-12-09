@@ -6,7 +6,7 @@ import db_models
 from config import ALLOWED_ORIGINS, CORS_ORIGIN_REGEX, IS_PRODUCTION
 from database import engine, ensure_schema_compatibility
 from rate_limiter import get_client_ip, rate_limiter
-from routers import analysis, auth, history
+from routers import analysis, auth, history, passkeys
 from security_logging import configure_logging
 
 logger = configure_logging()
@@ -74,7 +74,7 @@ async def add_security_headers(request: Request, call_next):
 cors_kwargs = {
     "allow_origins": ALLOWED_ORIGINS,
     "allow_credentials": True,
-    "allow_methods": ["GET", "POST", "DELETE", "OPTIONS"],
+    "allow_methods": ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     "allow_headers": ["Content-Type", "Authorization", "X-CSRF-Token"],
 }
 if CORS_ORIGIN_REGEX:
@@ -83,5 +83,6 @@ if CORS_ORIGIN_REGEX:
 app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 app.include_router(auth.router)
+app.include_router(passkeys.router)
 app.include_router(history.router)
 app.include_router(analysis.router)
