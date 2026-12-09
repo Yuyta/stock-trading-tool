@@ -12,6 +12,7 @@ import {
   Clock,
   Trash2,
   ChartLine,
+  Target,
 } from 'lucide-react';
 import { AnalysisHistory, AnalysisHistoryDetail, AnalysisResult, HistoryComparison } from './types';
 import { apiFetch, isUnauthorized } from './api/client';
@@ -19,6 +20,7 @@ import { useAuth } from './AuthContext';
 import { getSignalMeta } from './constants/glossary';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ScoreTimeline, TimelineTarget } from './components/ScoreTimeline';
+import { PerformancePanel } from './components/PerformancePanel';
 
 interface HistoryProps {
   onBack: () => void;
@@ -47,6 +49,7 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [timelineTarget, setTimelineTarget] = useState<TimelineTarget | null>(null);
+  const [mode, setMode] = useState<'list' | 'performance'>('list');
 
   const fetchHistories = useCallback(async () => {
     setIsLoading(true);
@@ -170,11 +173,41 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
             <Clock className="card-icon" />
             <span>判定履歴</span>
           </div>
-          <button type="button" className="button secondary small" onClick={fetchHistories} disabled={isLoading}>
-            <RefreshCw size={15} className={isLoading ? 'spin' : ''} />
-            <span>更新</span>
+          {mode === 'list' && (
+            <button type="button" className="button secondary small" onClick={fetchHistories} disabled={isLoading}>
+              <RefreshCw size={15} className={isLoading ? 'spin' : ''} />
+              <span>更新</span>
+            </button>
+          )}
+        </div>
+
+        <div className="history-mode-tabs" role="tablist" aria-label="履歴の表示切り替え">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'list'}
+            className={`sort-tab ${mode === 'list' ? 'active' : ''}`}
+            onClick={() => setMode('list')}
+          >
+            <Clock size={14} />
+            履歴一覧
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'performance'}
+            className={`sort-tab ${mode === 'performance' ? 'active' : ''}`}
+            onClick={() => setMode('performance')}
+          >
+            <Target size={14} />
+            答え合わせ
           </button>
         </div>
+
+        {mode === 'performance' ? (
+          <PerformancePanel onOpenDetail={(id) => { void openDetail(id); }} />
+        ) : (
+        <>
 
         <div className="history-controls">
           <form onSubmit={handleSearch} className="search-box">
@@ -320,6 +353,8 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
             })
           )}
         </div>
+        </>
+        )}
       </div>
     </div>
   );

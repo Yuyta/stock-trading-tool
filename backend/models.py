@@ -427,3 +427,58 @@ class HistoryTimelinePoint(BaseModel):
     score_pct: Optional[float] = None
     price: Optional[float] = None
     rsi: Optional[float] = None
+
+
+# ===== 答え合わせ（シグナル成績） =====
+
+class PerformanceStats(BaseModel):
+    horizon: int
+    evaluated: int
+    win_rate: Optional[float] = None
+    avg_return: Optional[float] = None
+    median_return: Optional[float] = None
+    best: Optional[float] = None
+    worst: Optional[float] = None
+
+
+class PerformanceGroup(BaseModel):
+    group: str
+    label: str
+    count: int
+    results: List[PerformanceStats]
+
+
+class PerformanceReturn(BaseModel):
+    horizon: int
+    return_pct: Optional[float] = None
+
+
+class PerformanceItem(BaseModel):
+    history_id: uuid.UUID
+    symbol: str
+    symbol_name: Optional[str] = None
+    signal: str
+    group: str
+    created_at: UtcDatetime
+    base_price: Optional[float] = None
+    returns: List[PerformanceReturn]
+
+
+class MyScorePerformance(BaseModel):
+    """マイスコアが閾値以上だった分析を「買い」とみなした場合の成績。"""
+
+    threshold: float
+    count: int
+    results: List[PerformanceStats]
+
+
+class PerformanceResponse(BaseModel):
+    trade_style: str
+    horizons: List[int]
+    analyzed_count: int
+    symbol_count: int
+    truncated: bool
+    missing_symbols: List[str] = []
+    groups: List[PerformanceGroup]
+    items: List[PerformanceItem]
+    my_score: Optional[MyScorePerformance] = None

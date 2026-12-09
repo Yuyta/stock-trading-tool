@@ -252,3 +252,51 @@ export interface SearchResult {
   exchange: string;
   type: string;
 }
+
+// ===== 答え合わせ（シグナル成績） =====
+
+export interface PerformanceStats {
+  horizon: number;
+  evaluated: number;
+  win_rate?: number | null;
+  avg_return?: number | null;
+  median_return?: number | null;
+  best?: number | null;
+  worst?: number | null;
+}
+
+export interface PerformanceGroup {
+  group: 'strong_buy' | 'buy' | 'hold' | 'avoid' | string;
+  label: string;
+  count: number;
+  results: PerformanceStats[];
+}
+
+export interface PerformanceItem {
+  history_id: string;
+  symbol: string;
+  symbol_name?: string | null;
+  signal: string;
+  group: string;
+  created_at: string;
+  base_price?: number | null;
+  returns: { horizon: number; return_pct?: number | null }[];
+}
+
+export interface MyScorePerformance {
+  threshold: number;
+  count: number;
+  results: PerformanceStats[];
+}
+
+export interface PerformanceResponse {
+  trade_style: string;
+  horizons: number[];
+  analyzed_count: number;
+  symbol_count: number;
+  truncated: boolean;
+  missing_symbols: string[];
+  groups: PerformanceGroup[];
+  items: PerformanceItem[];
+  my_score?: MyScorePerformance | null;
+}
