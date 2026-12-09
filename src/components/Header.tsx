@@ -10,6 +10,7 @@ import {
   ExternalLink,
   LogOut,
   UserX,
+  KeyRound,
 } from 'lucide-react';
 import { AppSettings, User } from '../types';
 
@@ -24,6 +25,7 @@ interface HeaderProps {
   onNavigate: (view: 'home' | 'history') => void;
   onOpenAuth: () => void;
   onOpenSettings: () => void;
+  onOpenPasskeys: () => void;
   onLogout: () => void;
   onRequestWithdraw: () => void;
 }
@@ -39,6 +41,7 @@ export function Header({
   onNavigate,
   onOpenAuth,
   onOpenSettings,
+  onOpenPasskeys,
   onLogout,
   onRequestWithdraw,
 }: HeaderProps) {
@@ -110,6 +113,20 @@ export function Header({
               >
                 {view === 'home' ? <Clock size={18} /> : <BarChart3 size={18} />}
                 <span>{view === 'home' ? '判定履歴を見る' : '分析画面へ戻る'}</span>
+              </button>
+            )}
+
+            {user && (
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  onOpenPasskeys();
+                  onCloseMenu();
+                }}
+              >
+                <KeyRound size={18} />
+                <span>パスキー管理</span>
               </button>
             )}
 

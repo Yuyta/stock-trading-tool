@@ -4,6 +4,7 @@ import { AnalysisResult, AppSettings, TradeStyle } from './types';
 import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
+import { PasskeyModal } from './PasskeyModal';
 import { History } from './History';
 import { apiFetch, isUnauthorized } from './api/client';
 import { Header } from './components/Header';
@@ -64,6 +65,7 @@ export default function App() {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [showPasskeys, setShowPasskeys] = useState(false);
   const { user, logout, setUser } = useAuth();
   const [view, setView] = useState<'home' | 'history'>('home');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -343,6 +345,10 @@ export default function App() {
         <AuthModal onClose={() => setShowAuth(false)} onSuccessMessage={(message) => notify('success', message)} />
       )}
 
+      {showPasskeys && user && (
+        <PasskeyModal onClose={() => setShowPasskeys(false)} onNotify={notify} />
+      )}
+
       {showWithdrawConfirm && (
         <ConfirmModal
           title="退会しますか？"
@@ -368,6 +374,7 @@ export default function App() {
         onNavigate={setView}
         onOpenAuth={() => setShowAuth(true)}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenPasskeys={() => setShowPasskeys(true)}
         onLogout={() => { void logout(); }}
         onRequestWithdraw={() => setShowWithdrawConfirm(true)}
       />

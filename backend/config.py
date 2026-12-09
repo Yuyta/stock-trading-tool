@@ -89,3 +89,42 @@ TRUSTED_PROXY_COUNT = max(0, int(os.environ.get("TRUSTED_PROXY_COUNT", "1" if IS
 
 # キャッシュ設定
 MACRO_CACHE_TTL_SECONDS = int(os.environ.get("MACRO_CACHE_TTL_SECONDS", "300"))
+
+# WebAuthn（パスキー）設定
+# RP ID はブラウザで開いているフロントエンドのドメイン（例: your-app.vercel.app）。
+# Render の API ドメインではない点に注意（/api は Vercel rewrites で同一オリジン化しているため）。
+# IP アドレスは RP ID に使えないため、ローカル開発は http://localhost:5173 で開くこと。
+WEBAUTHN_RP_ID = os.environ.get("WEBAUTHN_RP_ID", "").strip().lower() or (None if IS_PRODUCTION else "localhost")
+WEBAUTHN_RP_NAME = os.environ.get("WEBAUTHN_RP_NAME", "").strip() or "TradeAlgo Pro"
+_webauthn_origins_raw = os.environ.get("WEBAUTHN_ORIGINS", "").strip()
+if _webauthn_origins_raw:
+    WEBAUTHN_ORIGINS: List[str] = [
+        origin.strip().rstrip("/")
+        for origin in _webauthn_origins_raw.split(",")
+        if origin.strip()
+    ]
+elif IS_PRODUCTION:
+    WEBAUTHN_ORIGINS = []
+else:
+    WEBAUTHN_ORIGINS = ["http://localhost:5173"]
+if "*" in WEBAUTHN_ORIGINS:
+    raise RuntimeError("Wildcard '*' is not allowed in WEBAUTHN_ORIGINS. List each exact frontend origin.")
+# RP ID / 期待 Origin が未設定の本番環境ではパスキー機能を無効化する（パスワードログインは影響なし）
+WEBAUTHN_ENABLED = bool(WEBAUTHN_RP_ID and WEBAUTHN_ORIGINS)
+WEBAUTHN_CHALLENGE_TTL_SECONDS = int(os.environ.get("WEBAUTHN_CHALLENGE_TTL_SECONDS", "300"))
+WEBAUTHN_MAX_CREDENTIALS_PER_USER = 20
+
+
+def _origin_matches_rp_id(origin: str, rp_id: str) -> bool:
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(origin).hostname or "").lower()
+    return host == rp_id or host.endswith("." + rp_id)
+
+
+if WEBAUTHN_ENABLED:
+    _mismatched = [o for o in WEBAUTHN_ORIGINS if not _origin_matches_rp_id(o, WEBAUTHN_RP_ID)]
+    if _mismatched:
+        raise RuntimeError(
+            f"WEBAUTHN_ORIGINS must be on WEBAUTHN_RP_ID ({WEBAUTHN_RP_ID}) or its subdomains: {', '.join(_mismatched)}"
+        )

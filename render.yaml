@@ -18,5 +18,9 @@ services:
         value: none # Vercel rewrites で /api 経由に切り替えた後は lax に変更（README「ログイン Cookie 対策」参照）
       - key: TRUSTED_PROXY_COUNT
         value: "1" # Vercel rewrites 経由に切り替えた後はログの ip= を確認して 2 を検討
+      - key: WEBAUTHN_RP_ID
+        sync: false # パスキー用。フロントエンドのドメイン（例: your-app.vercel.app）。Render のドメインではない
+      - key: WEBAUTHN_ORIGINS
+        sync: false # パスキー用。フロントエンドの Origin をカンマ区切りで（例: https://your-app.vercel.app）
       - key: DATABASE_URL
         sync: false # Supabase の接続文字列を手動で設定

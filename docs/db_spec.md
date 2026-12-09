@@ -8,6 +8,7 @@ SQLAlchemy（ORM）を通じて各テーブルの操作・管理がなされま�
 ```mermaid
 erDiagram
     USERS ||--o{ ANALYSIS_HISTORIES : "has"
+    USERS ||--o{ WEBAUTHN_CREDENTIALS : "has"
   
     USERS {
         uuid id PK "一意識別ID (UUID)"
@@ -29,6 +30,29 @@ erDiagram
         string analysis_mode "フル/標準/デイトレ"
         string result_json "詳細な分析結果（JSON形式）"
         datetime created_at "判定日時"
+    }
+
+    WEBAUTHN_CREDENTIALS {
+        uuid id PK "一意識別ID (UUID)"
+        uuid user_id FK "ユーザーへの参照 (ON DELETE CASCADE)"
+        string credential_id "クレデンシャルID (base64url, ユニーク)"
+        bytes public_key "COSE形式の公開鍵"
+        bigint sign_count "サインカウンタ"
+        string transports "トランスポート (JSON配列)"
+        string name "パスキー名"
+        string aaguid "認証器のAAGUID"
+        boolean backed_up "同期パスキーか"
+        datetime created_at "登録日時"
+        datetime last_used_at "最終使用日時"
+    }
+
+    WEBAUTHN_CHALLENGES {
+        uuid id PK "チャレンジID"
+        string challenge "チャレンジ (base64url)"
+        string purpose "registration / authentication"
+        uuid user_id "登録時のユーザーID (ログイン時はNULL)"
+        datetime expires_at "有効期限"
+        datetime created_at "作成日時"
     }
 ```
 
@@ -66,6 +90,39 @@ erDiagram
 | `result_json`   | `String`   |                 | 全レイヤーの詳細データを含むJSON文字列。                      |
 | `created_at`    | `DateTime` |                 | 判定を実行した日時。                                          |
 
+### 3. `webauthn_credentials` テーブル
+
+ユーザーが登録したパスキー（WebAuthn 公開鍵クレデンシャル）を保持します。1ユーザーにつき複数（最大20件）登録できます。秘密鍵は端末側にあり、サーバーには保存しません。
+
+| カラム名         | 型           | 制約                      | 説明                                                                 |
+| :--------------- | :----------- | :------------------------ | :------------------------------------------------------------------- |
+| `id`             | `Uuid`       | `Primary Key`             | パスキーの一意識別ID（管理画面・API で使用）。                       |
+| `user_id`        | `Uuid`       | `Foreign Key`, `Index`    | `users.id` への参照。ユーザー削除時に連動して削除されます。          |
+| `credential_id`  | `String`     | `Unique`, `Index`         | 認証器が発行したクレデンシャルID（base64url）。ログイン時の検索キー。|
+| `public_key`     | `LargeBinary`|                           | COSE 形式の公開鍵。                                                  |
+| `sign_count`     | `BigInteger` | `Default: 0`              | サインカウンタ（クローン検知用。同期パスキーは常に 0）。             |
+| `transports`     | `String`     |                           | `["internal","hybrid"]` 等の JSON 配列。                             |
+| `name`           | `String`     |                           | ユーザーが付けた名前（例: iPhone、仕事用PC）。                       |
+| `aaguid`         | `String`     |                           | 認証器の種類を示す AAGUID。                                          |
+| `backed_up`      | `Boolean`    | `Default: False`          | iCloud キーチェーン等で同期されるパスキーか。                        |
+| `created_at`     | `DateTime`   |                           | 登録日時。                                                           |
+| `last_used_at`   | `DateTime`   |                           | 最後にログインに使用した日時。                                       |
+
+### 4. `webauthn_challenges` テーブル
+
+パスキー登録・ログイン時のチャレンジを一時保存します。有効期限（既定300秒）付きで、検証時に成功・失敗を問わず削除されます（使い捨て）。期限切れの行は新しいチャレンジ発行時に掃除されます。
+
+| カラム名     | 型         | 制約          | 説明                                              |
+| :----------- | :--------- | :------------ | :------------------------------------------------ |
+| `id`         | `Uuid`     | `Primary Key` | クライアントに返すチャレンジID。                  |
+| `challenge`  | `String`   |               | ランダムなチャレンジ値（base64url）。             |
+| `purpose`    | `String`   |               | `registration` / `authentication`。               |
+| `user_id`    | `Uuid`     | `Index`       | 登録時のユーザーID（ログイン用は NULL）。         |
+| `expires_at` | `DateTime` | `Index`       | 有効期限。                                        |
+| `created_at` | `DateTime` |               | 作成日時。                                        |
+
+> **スキーマ管理**: 新規テーブルはサーバー起動時の `Base.metadata.create_all` で自動作成されます（既存テーブルへのカラム追加は `database.ensure_schema_compatibility` で対応）。
+
 ---
 
 ## セキュリティとインデックス
@@ -87,5 +144,5 @@ erDiagram
 
 本システムでは、ユーザーが退会した際に関連するデータが残らないよう、SQLAlchemy レベルでカスケード削除を設定しています。
 
-- `User` クラスにおいて `histories` リレーションシップに `cascade="all, delete-orphan"` を設定。
+- `User` クラスにおいて `histories` / `passkeys` リレーションシップに `cascade="all, delete-orphan"` を設定。
 - これにより、`User` オブジェクトを削除すると、紐付いている全ての `AnalysisHistory` レコードもデータベースから自動的に削除されます。

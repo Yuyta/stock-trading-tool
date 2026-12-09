@@ -17,7 +17,7 @@ TradeAlgo Pro は、Gemini AI とマクロ経済データ、企業の財務デ�
   - **スイング（中長期）**: 上昇トレンドとファンダメンタルのバランスを重視。
   - **デイトレ（短期）**: ボラティリティと需給重視のリアルタイム分析。
 - **履歴管理・検索**: 過去の分析結果を自動保存し、ソートや検索が可能。
-- **ユーザー認証**: 履歴の永続化と他デバイス間での同期。
+- **ユーザー認証**: 履歴の永続化と他デバイス間での同期。ユーザー名＋パスワードに加え、**パスキー（WebAuthn）ログイン**に対応（1アカウントに複数端末のパスキーを登録可能）。
 
 ---
 
@@ -94,6 +94,8 @@ npm run dev
 ```
 ブラウザで `http://localhost:5173` にアクセスします。
 
+> **パスキーをローカルで試す場合**: `http://localhost:5173` で開いてください（`127.0.0.1` などの IP アドレスは WebAuthn の RP ID に使えないため、パスキーは動作しません）。開発環境では `WEBAUTHN_RP_ID=localhost`、`WEBAUTHN_ORIGINS=http://localhost:5173` が既定値です。`VITE_API_URL` で API を直接指定する場合も、ログイン Cookie を送れるよう `http://localhost:<port>` のように**同じホスト名**を指定してください。
+
 ---
 
 ## 本番環境へのデプロイガイド
@@ -117,6 +119,7 @@ npm run dev
    - `DATABASE_URL`: Supabase の接続先 URI
    - `CORS_ORIGINS`: 許可するフロントエンド URL をカンマ区切りで指定（完全一致。Vercel の各本番・Preview URL を列挙）
    - `JWT_SECRET`: Render の生成値を使用。`CORS_ORIGIN_REGEX` は Cookie 認証のため使用しません。
+   - `WEBAUTHN_RP_ID` / `WEBAUTHN_ORIGINS`: パスキーログイン用（下記「4. パスキー（WebAuthn）ログインの設定」参照）。未設定の場合、本番ではパスキー機能のみ無効になります（パスワードログインは影響なし）。
 
 ### 2. フロントエンドのデプロイ (Vercel)
 1. [Vercel](https://vercel.com/) にリポジトリを接続。
@@ -178,10 +181,29 @@ Vercel の **rewrites** を使い、`https://<フロントのドメイン>/api/.
 > - Render の URL（`*.onrender.com`）に直接アクセスする経路は残ります。Vercel 経由のアクセスだけを受け付けたい場合は、Vercel のドキュメント「Restricting your origin to Vercel traffic」にある秘密ヘッダ方式を検討してください（バックエンド側の対応が別途必要です）。
 > - ローカル開発では、`vite.config.ts` のプロキシ設定により、すでに同一オリジン（`/api` → `http://127.0.0.1:8000`）で動作しています。
 
+### 4. パスキー（WebAuthn）ログインの設定
+
+ログイン済みのユーザーはメニューの **「パスキー管理」** から端末ごとにパスキーを追加・名前変更・削除できます。ログイン画面の **「パスキーでログイン」** から、ユーザー名・パスワードを入力せずにログインできます（iCloud キーチェーン / Google パスワードマネージャーの同期パスキーや、別端末の QR コード読み取りにも対応）。パスワードログインも引き続き利用できます。
+
+Render（バックエンド）に次の環境変数を設定します。
+
+| 変数 | 例 | 説明 |
+| --- | --- | --- |
+| `WEBAUTHN_RP_ID` | `your-app.vercel.app` | **ブラウザで開くフロントエンドのドメイン**（スキーム・ポートなし）。Render の `*.onrender.com` ではありません。独自ドメインの場合は `example.com` のように登録可能ドメインを指定するとサブドメインでも共通で使えます |
+| `WEBAUTHN_ORIGINS` | `https://your-app.vercel.app` | ブラウザが送る Origin の完全一致リスト（カンマ区切り）。各 Origin のホストは `WEBAUTHN_RP_ID` と同じか、そのサブドメインである必要があります（不一致は起動時エラー） |
+| `WEBAUTHN_RP_NAME` | `TradeAlgo Pro`（既定値） | 任意。パスキー作成時に OS の画面に表示されるサービス名 |
+| `WEBAUTHN_CHALLENGE_TTL_SECONDS` | `300`（既定値） | 任意。登録・ログイン用チャレンジの有効期限（秒） |
+
+> **注意**
+> - パスキーは RP ID（ドメイン）に紐づきます。`vercel.app` 自体は RP ID に指定できないため、**Vercel の Preview URL（別ホスト名）では本番用に登録したパスキーは使えません**。Preview で試す場合は、その Preview の URL を RP ID / Origin に設定した別環境が必要です。
+> - 運用開始後に `WEBAUTHN_RP_ID` を変更すると、登録済みのパスキーはすべて使えなくなります（独自ドメインへ移行する場合は、ユーザーにパスキーの再登録を案内してください）。
+> - `/api` を Vercel rewrites 経由にしていても、直接 Render を呼ぶ構成でも、RP ID はフロントエンドのドメインです。
+> - パスキー用のテーブル（`webauthn_credentials`, `webauthn_challenges`）はサーバー起動時に自動作成されます。
+
 ---
 
 ## セキュリティとAPIキー
-Gemini API キーおよび J-Quants トークンは、アプリ内の **設定（Settings）** から入力します。初期設定ではブラウザーの `sessionStorage` に保存し、タブを閉じると消去します。明示的に「このブラウザにキーを記憶する」を選んだ場合のみ `localStorage` に保存します。キーは分析リクエストの HTTPS 本文で API へ送信し、サーバー側では永続保存しません。ログイン JWT は `HttpOnly` Cookie で管理します。
+Gemini API キーおよび J-Quants トークンは、アプリ内の **設定（Settings）** から入力します。初期設定ではブラウザーの `sessionStorage` に保存し、タブを閉じると消去します。明示的に「このブラウザにキーを記憶する」を選んだ場合のみ `localStorage` に保存します。キーは分析リクエストの HTTPS 本文で API へ送信し、サーバー側では永続保存しません。ログイン JWT は `HttpOnly` Cookie で管理します。パスキーはサーバーに公開鍵のみを保存し、秘密鍵は端末（またはパスワードマネージャー）から出ません。登録・ログイン用のチャレンジはサーバー側に保存し、短時間で失効・1回限りで使い捨てます。
 
 ---
 
