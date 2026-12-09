@@ -196,6 +196,8 @@ export interface AnalysisHistory {
   max_score: number;
   analysis_mode: string;
   created_at: string;
+  note?: string | null;
+  tags?: string[];
 }
 
 export interface LayerDelta {

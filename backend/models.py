@@ -373,8 +373,62 @@ class HistorySummary(BaseModel):
     max_score: float
     analysis_mode: str
     created_at: UtcDatetime
+    note: Optional[str] = None
+    tags: List[str] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def parse_tags(cls, v: Any) -> List[str]:
+        """DB には JSON 配列文字列で保存している。"""
+        if v is None:
+            return []
+        if isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                return []
+        return [t for t in v if isinstance(t, str)] if isinstance(v, list) else []
+
+
+NOTE_MAX_LENGTH = 1000
+TAG_MAX_LENGTH = 20
+TAG_MAX_COUNT = 10
+_NOTE_WHITESPACE = {chr(9), chr(10)}  # メモではタブと改行だけ制御文字として残す
+
+
+class HistoryAnnotate(BaseModel):
+    """履歴へのメモ・タグの更新（指定した項目だけ更新する）。"""
+
+    note: Optional[str] = Field(default=None, max_length=NOTE_MAX_LENGTH)
+    tags: Optional[List[str]] = Field(default=None, max_length=50)
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = "".join(ch for ch in v if ch.isprintable() or ch in _NOTE_WHITESPACE).strip()
+        return cleaned
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        result: List[str] = []
+        for raw in v:
+            tag = "".join(ch for ch in str(raw) if ch.isprintable()).strip().lstrip("#").strip()
+            if not tag:
+                continue
+            if len(tag) > TAG_MAX_LENGTH:
+                raise ValueError(f"タグは{TAG_MAX_LENGTH}文字以内にしてください")
+            if tag not in result:
+                result.append(tag)
+        if len(result) > TAG_MAX_COUNT:
+            raise ValueError(f"タグは{TAG_MAX_COUNT}個までです")
+        return result
 
 
 class LayerDelta(BaseModel):

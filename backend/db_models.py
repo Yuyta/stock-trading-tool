@@ -45,6 +45,9 @@ class AnalysisHistory(Base):
     # 前回比較・スコア推移・答え合わせ用の軽量指標（数百バイトの JSON）。
     # 一覧系 API で result_json（約18KB）を DB から読み出さずに済むようにするための冗長カラム。
     metrics_json = Column(String, nullable=True)
+    # 投資メモとタグ（タグは JSON 配列文字列）
+    note = Column(String, nullable=True)
+    tags = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 

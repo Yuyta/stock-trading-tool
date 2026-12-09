@@ -38,9 +38,10 @@ def ensure_schema_compatibility(target_engine=engine) -> None:
                 )
     if "analysis_histories" in inspector.get_table_names():
         columns = {col["name"] for col in inspector.get_columns("analysis_histories")}
-        if "metrics_json" not in columns:
-            with target_engine.begin() as conn:
-                conn.execute(text("ALTER TABLE analysis_histories ADD COLUMN metrics_json TEXT"))
+        for column in ("metrics_json", "note", "tags"):
+            if column not in columns:
+                with target_engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE analysis_histories ADD COLUMN {column} TEXT"))
 
 
 def get_db():

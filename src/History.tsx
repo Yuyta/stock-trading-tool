@@ -13,6 +13,8 @@ import {
   Trash2,
   ChartLine,
   Target,
+  NotebookPen,
+  X,
 } from 'lucide-react';
 import { AnalysisHistory, AnalysisHistoryDetail, AnalysisResult, HistoryComparison } from './types';
 import { apiFetch, isUnauthorized } from './api/client';
@@ -21,6 +23,7 @@ import { getSignalMeta } from './constants/glossary';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ScoreTimeline, TimelineTarget } from './components/ScoreTimeline';
 import { PerformancePanel } from './components/PerformancePanel';
+import { NoteEditorModal } from './components/NoteEditorModal';
 
 interface HistoryProps {
   onBack: () => void;
@@ -50,6 +53,9 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [timelineTarget, setTimelineTarget] = useState<TimelineTarget | null>(null);
   const [mode, setMode] = useState<'list' | 'performance'>('list');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [editing, setEditing] = useState<AnalysisHistory | null>(null);
+  const [isSavingNote, setIsSavingNote] = useState(false);
 
   const fetchHistories = useCallback(async () => {
     setIsLoading(true);
@@ -60,6 +66,7 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
         order: sortOrder,
       });
       if (searchSymbol.trim()) query.append('symbol', searchSymbol.trim());
+      if (tagFilter) query.append('tag', tagFilter);
 
       const data = await apiFetch<AnalysisHistory[]>(`/api/history?${query.toString()}`);
       setHistories(data);
@@ -74,7 +81,7 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
     } finally {
       setIsLoading(false);
     }
-  }, [sortBy, sortOrder, searchSymbol, setUser]);
+  }, [sortBy, sortOrder, searchSymbol, tagFilter, setUser]);
 
   useEffect(() => {
     if (user) {
@@ -127,6 +134,25 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
     }
   };
 
+  const saveNote = async (note: string, tags: string[]) => {
+    if (!editing) return;
+    setIsSavingNote(true);
+    try {
+      const updated = await apiFetch<AnalysisHistory>(`/api/history/${editing.id}`, {
+        method: 'PATCH',
+        requireCsrf: true,
+        body: JSON.stringify({ note, tags }),
+      });
+      setHistories((prev) => prev.map((h) => (h.id === updated.id ? { ...h, note: updated.note, tags: updated.tags } : h)));
+      setEditing(null);
+      onNotify?.('success', 'メモを保存しました');
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : 'メモの保存に失敗しました');
+    } finally {
+      setIsSavingNote(false);
+    }
+  };
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     fetchHistories();
@@ -152,6 +178,17 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
 
   return (
     <div className="history-container animate-slide-in">
+      {editing && (
+        <NoteEditorModal
+          title={`${editing.symbol} のメモ・タグ`}
+          initialNote={editing.note}
+          initialTags={editing.tags}
+          isBusy={isSavingNote}
+          onSave={(note, tags) => { void saveNote(note, tags); }}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+
       {pendingDeleteId && (
         <ConfirmModal
           title="履歴の削除"
@@ -215,7 +252,7 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
               <Search size={18} className="search-icon" />
               <input
                 type="text"
-                placeholder="銘柄コードや企業名で絞り込み..."
+                placeholder="銘柄コード・企業名・メモで絞り込み..."
                 value={searchSymbol}
                 onChange={(e) => setSearchSymbol(e.target.value)}
               />
@@ -246,6 +283,17 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
             </button>
           </div>
         </div>
+
+        {tagFilter && (
+          <div className="tag-filter-row">
+            <span className="tag tag-filter">
+              タグ: #{tagFilter}
+              <button type="button" className="tag-filter-clear" onClick={() => setTagFilter(null)} aria-label="タグの絞り込みを解除">
+                <X size={12} />
+              </button>
+            </span>
+          </div>
+        )}
 
         {timelineTarget && (
           <ScoreTimeline target={timelineTarget} onClose={() => setTimelineTarget(null)} />
@@ -300,7 +348,22 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
                           {item.trade_style === 'long_hold' ? '長期保有' : item.trade_style === 'day' ? 'デイトレ' : 'スイング'}
                         </span>
                         <span className="tag">{item.analysis_mode}</span>
+                        {item.tags?.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            className="tag tag-chip"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTagFilter(t);
+                            }}
+                            title={`#${t} で絞り込む`}
+                          >
+                            #{t}
+                          </button>
+                        ))}
                       </div>
+                      {item.note && <p className="history-note">{item.note}</p>}
                     </div>
 
                     <div className="history-item-result">
@@ -314,6 +377,18 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
                   </div>
 
                   <div className="history-actions">
+                    <button
+                      type="button"
+                      className={`button secondary icon-only timeline-button ${item.note || item.tags?.length ? 'has-note' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditing(item);
+                      }}
+                      title="メモ・タグを編集"
+                      aria-label={`${item.symbol} のメモ・タグを編集`}
+                    >
+                      <NotebookPen size={16} />
+                    </button>
                     <button
                       type="button"
                       className="button secondary icon-only timeline-button"

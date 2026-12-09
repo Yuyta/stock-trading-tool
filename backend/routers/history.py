@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session, defer
 import db_models
 from database import get_db
 from models import (
+    HistoryAnnotate,
     HistoryComparison,
     HistoryCreate,
     HistoryDetail,
@@ -69,6 +71,11 @@ def _find_previous(
     if exclude_id is not None:
         query = query.filter(History.id != exclude_id)
     return query.order_by(History.created_at.desc()).first()
+
+
+def _escape_like(value: str) -> str:
+    """LIKE のワイルドカード（% _）をエスケープし、入力を文字列リテラルとして検索する。"""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _comparison(
@@ -141,6 +148,7 @@ def save_history(
 @router.get("/history", response_model=List[HistorySummary])
 def get_histories(
     symbol: Optional[str] = Query(default=None, max_length=50),
+    tag: Optional[str] = Query(default=None, max_length=30),
     sort_by: Literal["created_at", "symbol", "symbol_name", "total_score"] = "created_at",
     order: Literal["asc", "desc"] = "desc",
     limit: int = Query(default=100, ge=1, le=500),
@@ -156,15 +164,19 @@ def get_histories(
     if symbol:
         cleaned = symbol.strip()
         if cleaned:
-            # LIKE のワイルドカード（% _）をエスケープし、入力を文字列リテラルとして検索する
-            escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            pattern = f"%{escaped}%"
+            pattern = f"%{_escape_like(cleaned)}%"
             query = query.filter(
                 or_(
                     History.symbol.ilike(pattern, escape="\\"),
                     History.symbol_name.ilike(pattern, escape="\\"),
+                    History.note.ilike(pattern, escape="\\"),
                 )
             )
+
+    if tag and tag.strip():
+        # tags は JSON 配列文字列なので、"タグ"（引用符込み）を部分文字列として探して完全一致させる
+        encoded = json.dumps(tag.strip().lstrip("#").strip(), ensure_ascii=False)
+        query = query.filter(History.tags.like(f"%{_escape_like(encoded)}%", escape="\\"))
 
     attr = _SORT_COLUMNS.get(sort_by, History.created_at)
     query = query.order_by(attr.desc() if order == "desc" else attr.asc())
@@ -230,6 +242,32 @@ def get_history_detail(
     detail = HistoryDetail.model_validate(row)
     detail.comparison = _comparison(previous, row.signal, _metrics_of(row))
     return detail
+
+
+@router.patch("/history/{history_id}", response_model=HistorySummary)
+def annotate_history(
+    history_id: uuid.UUID,
+    payload: HistoryAnnotate,
+    _: None = Depends(require_csrf_if_cookie),
+    current_user: db_models.User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """履歴にメモ・タグを付ける（送られた項目だけ更新する）。"""
+    row = (
+        db.query(History)
+        .options(_WITHOUT_RESULT_JSON, defer(History.metrics_json))
+        .filter(History.id == history_id, History.user_id == current_user.id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="履歴が見つかりません")
+
+    if "note" in payload.model_fields_set:
+        row.note = payload.note or None
+    if "tags" in payload.model_fields_set:
+        row.tags = json.dumps(payload.tags, ensure_ascii=False) if payload.tags else None
+    db.commit()
+    return HistorySummary.model_validate(row)
 
 
 @router.delete("/history/{history_id}")
