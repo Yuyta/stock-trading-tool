@@ -25,6 +25,7 @@ class User(Base):
     )
     watchlist_items = relationship("WatchlistItem", back_populates="user", cascade="all, delete-orphan")
     holdings = relationship("Holding", back_populates="user", cascade="all, delete-orphan")
+    preferences = relationship("UserPreference", back_populates="user", cascade="all, delete-orphan", uselist=False)
 
 
 class AnalysisHistory(Base):
@@ -116,3 +117,15 @@ class Holding(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="holdings")
+
+
+class UserPreference(Base):
+    """ユーザー設定（マイスコアの重み・閾値、既定の投資スタイル）。JSON で保存する。"""
+
+    __tablename__ = "user_preferences"
+
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    prefs_json = Column(String, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    user = relationship("User", back_populates="preferences")

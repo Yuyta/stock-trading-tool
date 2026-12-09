@@ -59,7 +59,7 @@ describe('PerformancePanel', () => {
     await screen.findByText('勝率 50%');
     fireEvent.click(screen.getByRole('tab', { name: '長期保有' }));
     await waitFor(() => {
-      expect(String(mockFetch.mock.calls.at(-1)?.[0])).toContain('trade_style=long_hold');
+      expect(String(mockFetch.mock.calls[mockFetch.mock.calls.length - 1]?.[0])).toContain('trade_style=long_hold');
     });
   });
 });

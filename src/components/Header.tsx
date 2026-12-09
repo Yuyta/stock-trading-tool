@@ -13,6 +13,7 @@ import {
   KeyRound,
   Eye,
   Briefcase,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { AppSettings, AppView, User } from '../types';
@@ -36,6 +37,7 @@ interface HeaderProps {
   onOpenAuth: () => void;
   onOpenSettings: () => void;
   onOpenPasskeys: () => void;
+  onOpenPreferences: () => void;
   onLogout: () => void;
   onRequestWithdraw: () => void;
 }
@@ -52,6 +54,7 @@ export function Header({
   onOpenAuth,
   onOpenSettings,
   onOpenPasskeys,
+  onOpenPreferences,
   onLogout,
   onRequestWithdraw,
 }: HeaderProps) {
@@ -151,6 +154,19 @@ export function Header({
               >
                 <KeyRound size={18} />
                 <span>パスキー管理</span>
+              </button>
+            )}
+            {user && (
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  onOpenPreferences();
+                  onCloseMenu();
+                }}
+              >
+                <SlidersHorizontal size={18} />
+                <span>マイスコア設定</span>
               </button>
             )}
 

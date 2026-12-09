@@ -11,6 +11,7 @@ from rate_limiter import rate_limiter
 from routers.deps import require_current_user
 from services.history_metrics import load_metrics, metrics_from_result_json
 from services.performance import HORIZONS, compute_performance, exchange_date
+from services.preferences import my_score_filter
 from services.price_data import get_daily_closes
 
 router = APIRouter(prefix="/api/insights", tags=["insights"])
@@ -81,7 +82,12 @@ def get_performance(
         start = min(exchange_date(r["symbol"], r["created_at"]) for r in records) - timedelta(days=7)
         closes = get_daily_closes(target_symbols, start)
 
-    result = compute_performance(records, closes, horizons)
+    my_score = my_score_filter(db, current_user.id)
+    extra = {"my_score": my_score.predicate} if my_score else None
+    result = compute_performance(records, closes, horizons, extra_groups=extra)
+    my_score_result = None
+    if my_score:
+        my_score_result = {"threshold": my_score.threshold, **result["extra_groups"]["my_score"]}
 
     return PerformanceResponse(
         trade_style=trade_style,
@@ -92,4 +98,5 @@ def get_performance(
         missing_symbols=result["missing_symbols"],
         groups=result["groups"],
         items=result["items"],
+        my_score=my_score_result,
     )

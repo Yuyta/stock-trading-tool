@@ -6,7 +6,7 @@ import db_models
 from config import ALLOWED_ORIGINS, CORS_ORIGIN_REGEX, IS_PRODUCTION
 from database import SessionLocal, engine, ensure_schema_compatibility
 from rate_limiter import get_client_ip, rate_limiter
-from routers import analysis, auth, history, insights, passkeys, portfolio, watchlist
+from routers import analysis, auth, history, insights, passkeys, portfolio, preferences, watchlist
 from security_logging import configure_logging
 
 logger = configure_logging()
@@ -105,4 +105,5 @@ app.include_router(history.router)
 app.include_router(insights.router)
 app.include_router(watchlist.router)
 app.include_router(portfolio.router)
+app.include_router(preferences.router)
 app.include_router(analysis.router)

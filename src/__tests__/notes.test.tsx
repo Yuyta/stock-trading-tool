@@ -40,7 +40,7 @@ describe('History notes and tags', () => {
   });
 
   it('shows note and tags, filters by tag and saves edits', async () => {
-    mockFetch.mockImplementation(async (input, init) => {
+    mockFetch.mockImplementation(async (_input, init) => {
       if (init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body));
         return jsonResponse({ ...item, ...body });

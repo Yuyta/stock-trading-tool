@@ -367,3 +367,20 @@ export interface Portfolio {
   holdings: Holding[];
   totals: PortfolioTotal[];
 }
+
+// ===== ユーザー設定（マイスコア） =====
+
+export interface LayerWeights {
+  fundamental: number;
+  technical: number;
+  qualitative: number;
+  income: number;
+  accumulation: number;
+}
+
+export interface UserPreferences {
+  default_trade_style?: TradeStyle | null;
+  my_score_enabled: boolean;
+  layer_weights: LayerWeights;
+  buy_threshold: number;
+}

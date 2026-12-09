@@ -1,4 +1,5 @@
 import json
+import time
 
 import db_models
 from routers.watchlist import MAX_WATCHLIST_ITEMS
@@ -52,6 +53,7 @@ def test_watchlist_includes_latest_analysis_per_style(client, login, session_fac
             headers={"X-CSRF-Token": csrf},
         )
         assert resp.status_code == 200
+        time.sleep(0.02)  # Windows の時計分解能（約15ms）で作成日時が同値にならないようにする
     _post(client, csrf, "7203.T")
 
     item = client.get("/api/watchlist").json()[0]

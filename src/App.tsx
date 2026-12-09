@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { BarChart3, AlertCircle, Eye } from 'lucide-react';
-import { AnalysisResult, AppSettings, AppView, HistoryComparison, TradeStyle } from './types';
-import { analyzeSymbol, saveAnalysisHistory } from './api/analysis';
+import { AnalysisResult, AppSettings, AppView, HistoryComparison, TradeStyle, UserPreferences } from './types';
+import { analyzeSymbol, defaultTimeframe, saveAnalysisHistory } from './api/analysis';
+import { DEFAULT_PREFERENCES } from './utils/myScore';
+import { PreferencesModal } from './components/PreferencesModal';
+import { MyScoreBadge } from './components/MyScoreBadge';
 import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
@@ -74,6 +77,11 @@ export default function App() {
   const [showPasskeys, setShowPasskeys] = useState(false);
   const { user, logout, setUser } = useAuth();
   const [view, setView] = useState<AppView>('home');
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [showPreferences, setShowPreferences] = useState(false);
+  const [isSavingPreferences, setIsSavingPreferences] = useState(false);
+  // 既定の投資スタイルはログインしたユーザーごとに1回だけ適用する（その後の手動変更を上書きしない）
+  const appliedDefaultStyleFor = useRef<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
@@ -108,6 +116,54 @@ export default function App() {
       if (retryTimer) clearTimeout(retryTimer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setPreferences(DEFAULT_PREFERENCES);
+      appliedDefaultStyleFor.current = null;
+      return;
+    }
+    let cancelled = false;
+    apiFetch<UserPreferences>('/api/preferences')
+      .then((prefs) => {
+        if (cancelled) return;
+        setPreferences(prefs);
+        if (prefs.default_trade_style && appliedDefaultStyleFor.current !== user.id) {
+          setTradeStyle(prefs.default_trade_style);
+          setTimeframe(defaultTimeframe(prefs.default_trade_style));
+        }
+        appliedDefaultStyleFor.current = user.id;
+      })
+      .catch(() => {
+        // 設定が読めなくても分析はできるので既定値のまま続ける
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const savePreferences = async (prefs: UserPreferences) => {
+    setIsSavingPreferences(true);
+    try {
+      const saved = await apiFetch<UserPreferences>('/api/preferences', {
+        method: 'PUT',
+        requireCsrf: true,
+        body: JSON.stringify(prefs),
+      });
+      setPreferences(saved);
+      setShowPreferences(false);
+      notify('success', 'マイスコア設定を保存しました。');
+    } catch (e) {
+      if (isUnauthorized(e)) {
+        setUser(null);
+        notify('error', 'ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
+      notify('error', e instanceof Error ? e.message : '設定を保存できませんでした。');
+    } finally {
+      setIsSavingPreferences(false);
+    }
+  };
 
   const handleSaveSettings = (s: AppSettings) => {
     setSettings(s);
@@ -370,6 +426,15 @@ export default function App() {
         <AuthModal onClose={() => setShowAuth(false)} onSuccessMessage={(message) => notify('success', message)} />
       )}
 
+      {showPreferences && user && (
+        <PreferencesModal
+          preferences={preferences}
+          isBusy={isSavingPreferences}
+          onSave={(prefs) => { void savePreferences(prefs); }}
+          onCancel={() => setShowPreferences(false)}
+        />
+      )}
+
       {showPasskeys && user && (
         <PasskeyModal onClose={() => setShowPasskeys(false)} onNotify={notify} />
       )}
@@ -400,6 +465,7 @@ export default function App() {
         onOpenAuth={() => setShowAuth(true)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenPasskeys={() => setShowPasskeys(true)}
+        onOpenPreferences={() => setShowPreferences(true)}
         onLogout={() => { void logout(); }}
         onRequestWithdraw={() => setShowWithdrawConfirm(true)}
       />
@@ -471,6 +537,10 @@ export default function App() {
               {result && !isAnalyzing && (
                 <div className="result-body animate-slide-in">
                   <SummaryCard result={result} isSharing={isSharing} onShare={() => { void handleShare(); }} />
+
+                  {user && preferences.my_score_enabled && (
+                    <MyScoreBadge result={result} preferences={preferences} onEdit={() => setShowPreferences(true)} />
+                  )}
 
                   {comparison && <ComparisonCard comparison={comparison} formatPrice={formatPrice} />}
 

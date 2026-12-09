@@ -74,7 +74,7 @@ describe('Watchlist', () => {
   });
 
   it('adds a symbol', async () => {
-    mockFetch.mockImplementation(async (input, init) => {
+    mockFetch.mockImplementation(async (_input, init) => {
       if (init?.method === 'POST') {
         return jsonResponse({ id: 'w3', symbol: 'MSFT', symbol_name: null, created_at: '2026-12-10T00:00:00Z', latest: [] }, 201);
       }

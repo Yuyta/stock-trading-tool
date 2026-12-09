@@ -654,3 +654,32 @@ class PortfolioTotal(BaseModel):
 class PortfolioOut(BaseModel):
     holdings: List[HoldingOut]
     totals: List[PortfolioTotal]
+
+
+# ===== ユーザー設定（マイスコア） =====
+
+_WEIGHT = Field(default=1.0, ge=0, le=3, allow_inf_nan=False)
+
+
+class LayerWeights(BaseModel):
+    """レイヤーごとの重み（0 でそのレイヤーを無視）。"""
+
+    fundamental: float = _WEIGHT
+    technical: float = _WEIGHT
+    qualitative: float = _WEIGHT
+    income: float = _WEIGHT
+    accumulation: float = _WEIGHT
+
+
+class UserPreferences(BaseModel):
+    default_trade_style: Optional[Literal["long_hold", "swing", "day"]] = None
+    my_score_enabled: bool = False
+    layer_weights: LayerWeights = Field(default_factory=LayerWeights)
+    buy_threshold: float = Field(default=60.0, ge=0, le=100, allow_inf_nan=False)
+
+    @field_validator("layer_weights")
+    @classmethod
+    def require_some_weight(cls, v: LayerWeights) -> LayerWeights:
+        if sum(v.model_dump().values()) <= 0:
+            raise ValueError("少なくとも1つのレイヤーに重みを付けてください")
+        return v

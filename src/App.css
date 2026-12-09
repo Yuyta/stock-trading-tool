@@ -2621,3 +2621,94 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== マイスコア ===== */
+.my-score-badge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 0.85rem;
+}
+
+.my-score-badge svg {
+  color: var(--accent-primary);
+}
+
+.my-score-badge.passed {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: var(--success-bg);
+}
+
+.my-score-label {
+  color: var(--text-secondary);
+}
+
+.my-score-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.my-score-rule {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.my-score-edit {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--accent-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.prefs-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.prefs-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.prefs-weights {
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem 0.8rem;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.prefs-weights:disabled {
+  opacity: 0.5;
+}
+
+.prefs-weight-row {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr 5.5rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.prefs-weight-row input[type='range'] {
+  accent-color: var(--accent-primary);
+}
+
+.prefs-weight-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
