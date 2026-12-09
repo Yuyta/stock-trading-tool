@@ -1,10 +1,10 @@
 import json
 import re
 import uuid
-from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from datetime import datetime, timezone
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
@@ -352,7 +352,17 @@ class HistoryCreate(BaseModel):
         return v
 
 
-class HistoryOut(BaseModel):
+def _assume_utc(value: datetime) -> datetime:
+    """SQLite はタイムゾーンを保持しないため、tz なしの日時は UTC として扱う（PostgreSQL は tz 付きで返る）。"""
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_assume_utc)]
+
+
+class HistorySummary(BaseModel):
+    """履歴一覧用。result_json（約18KB）を含めないことで DB の読み出し量と通信量を抑える。"""
+
     id: uuid.UUID
     user_id: uuid.UUID
     symbol: str
@@ -362,7 +372,58 @@ class HistoryOut(BaseModel):
     total_score: Optional[float] = None
     max_score: float
     analysis_mode: str
-    result_json: str
-    created_at: datetime
+    created_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LayerDelta(BaseModel):
+    key: str
+    label: str
+    previous: Optional[float] = None
+    current: Optional[float] = None
+    max_score: Optional[float] = None
+    delta: Optional[float] = None
+
+
+class HistoryComparison(BaseModel):
+    """同じ銘柄・同じ投資スタイルの直前の分析との差分。"""
+
+    previous_id: uuid.UUID
+    previous_created_at: UtcDatetime
+    previous_signal: str
+    current_signal: str
+    signal_changed: bool
+    previous_score_pct: Optional[float] = None
+    current_score_pct: Optional[float] = None
+    score_delta: Optional[float] = None
+    previous_price: Optional[float] = None
+    current_price: Optional[float] = None
+    price_change_pct: Optional[float] = None
+    previous_rsi: Optional[float] = None
+    current_rsi: Optional[float] = None
+    layers: List[LayerDelta] = []
+    new_conditions: List[str] = []
+    lost_conditions: List[str] = []
+
+
+class HistoryOut(HistorySummary):
+    result_json: str
+
+
+class HistoryDetail(HistoryOut):
+    comparison: Optional[HistoryComparison] = None
+
+
+class HistorySaveResponse(HistorySummary):
+    comparison: Optional[HistoryComparison] = None
+
+
+class HistoryTimelinePoint(BaseModel):
+    id: uuid.UUID
+    created_at: UtcDatetime
+    signal: str
+    trade_style: str
+    score_pct: Optional[float] = None
+    price: Optional[float] = None
+    rsi: Optional[float] = None

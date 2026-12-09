@@ -2013,3 +2013,224 @@
     flex-direction: column;
   }
 }
+
+/* ===== 前回比較 ===== */
+.comparison-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: rgba(59, 130, 246, 0.05);
+}
+
+.comparison-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.comparison-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.comparison-title svg {
+  color: var(--accent-primary);
+}
+
+.comparison-date {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.comparison-signal-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.comparison-signal {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.comparison-arrow {
+  color: var(--text-secondary);
+}
+
+.comparison-changed {
+  border-color: var(--accent-primary) !important;
+  color: var(--accent-primary) !important;
+}
+
+.comparison-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.6rem;
+}
+
+.comparison-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.comparison-stat-label {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.comparison-stat-value {
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.delta-badge {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.05rem 0.4rem;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.delta-badge.up {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.delta-badge.down {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.delta-badge.flat {
+  color: var(--text-secondary);
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.comparison-layers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border-top: 1px dashed var(--border-glass);
+  padding-top: 0.6rem;
+}
+
+.comparison-layers li {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) auto 4rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.comparison-layers .delta-badge {
+  justify-self: end;
+  align-self: center;
+}
+
+.comparison-layer-label {
+  color: var(--text-secondary);
+}
+
+.comparison-layer-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison-layer-max {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.comparison-conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.comparison-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.tag.condition-new {
+  color: var(--success);
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.tag.condition-lost {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+/* ===== スコア推移 ===== */
+.timeline-panel {
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-glass);
+}
+
+.timeline-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.timeline-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.timeline-chart {
+  width: 100%;
+  height: 280px;
+}
+
+.timeline-tooltip {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.timeline-tooltip-date {
+  color: var(--text-secondary);
+}
+
+.timeline-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.timeline-button {
+  width: 34px !important;
+  height: 34px !important;
+}
+
+.history-item.is-opening {
+  opacity: 0.7;
+  pointer-events: none;
+}

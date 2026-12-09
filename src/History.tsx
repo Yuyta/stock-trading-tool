@@ -11,16 +11,18 @@ import {
   AlertCircle,
   Clock,
   Trash2,
+  ChartLine,
 } from 'lucide-react';
-import { AnalysisHistory, AnalysisResult } from './types';
+import { AnalysisHistory, AnalysisHistoryDetail, AnalysisResult, HistoryComparison } from './types';
 import { apiFetch, isUnauthorized } from './api/client';
 import { useAuth } from './AuthContext';
 import { getSignalMeta } from './constants/glossary';
 import { ConfirmModal } from './components/ConfirmModal';
+import { ScoreTimeline, TimelineTarget } from './components/ScoreTimeline';
 
 interface HistoryProps {
   onBack: () => void;
-  onSelectDetail: (result: AnalysisResult) => void;
+  onSelectDetail: (result: AnalysisResult, comparison: HistoryComparison | null) => void;
   onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -43,6 +45,8 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
   const [searchSymbol, setSearchSymbol] = useState('');
   const [sortBy, setSortBy] = useState<'created_at' | 'symbol'>('created_at');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [timelineTarget, setTimelineTarget] = useState<TimelineTarget | null>(null);
 
   const fetchHistories = useCallback(async () => {
     setIsLoading(true);
@@ -93,6 +97,30 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
     } finally {
       setIsDeleting(null);
       setPendingDeleteId(null);
+    }
+  };
+
+  /** 一覧には result_json が含まれないため、選択時に詳細（前回比較つき）を1件だけ取得する */
+  const openDetail = async (id: string) => {
+    if (openingId) return;
+    setOpeningId(id);
+    try {
+      const detail = await apiFetch<AnalysisHistoryDetail>(`/api/history/${id}`);
+      const parsed = safeParseResult(detail.result_json);
+      if (parsed) {
+        onSelectDetail(parsed, detail.comparison ?? null);
+      } else {
+        onNotify?.('error', '履歴データの読み込みに失敗しました');
+      }
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        setUser(null);
+        setError('ログインの有効期限が切れたか、ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
+      onNotify?.('error', err instanceof Error ? err.message : '履歴の取得に失敗しました');
+    } finally {
+      setOpeningId(null);
     }
   };
 
@@ -186,6 +214,10 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
           </div>
         </div>
 
+        {timelineTarget && (
+          <ScoreTimeline target={timelineTarget} onClose={() => setTimelineTarget(null)} />
+        )}
+
         <div className="history-list">
           {isLoading && histories.length === 0 ? (
             <div className="empty-state">
@@ -215,15 +247,9 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
               return (
                 <div
                   key={item.id}
-                  className="history-item glass-panel hover-effect"
-                  onClick={() => {
-                    const parsed = safeParseResult(item.result_json);
-                    if (parsed) {
-                      onSelectDetail(parsed);
-                    } else {
-                      onNotify?.('error', '履歴データの読み込みに失敗しました');
-                    }
-                  }}
+                  className={`history-item glass-panel hover-effect ${openingId === item.id ? 'is-opening' : ''}`}
+                  aria-busy={openingId === item.id}
+                  onClick={() => { void openDetail(item.id); }}
                 >
                   <div className="history-item-main">
                     <div className="history-item-info">
@@ -257,6 +283,22 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
                   <div className="history-actions">
                     <button
                       type="button"
+                      className="button secondary icon-only timeline-button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTimelineTarget({
+                          symbol: item.symbol,
+                          symbolName: item.symbol_name,
+                          tradeStyle: item.trade_style,
+                        });
+                      }}
+                      title="スコア推移を見る"
+                      aria-label={`${item.symbol} のスコア推移を見る`}
+                    >
+                      <ChartLine size={16} />
+                    </button>
+                    <button
+                      type="button"
                       className="button secondary icon-only delete-button"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -267,7 +309,11 @@ export const History: React.FC<HistoryProps> = ({ onBack, onSelectDetail, onNoti
                     >
                       {isDeleting === item.id ? <RefreshCw size={16} className="spin" /> : <Trash2 size={16} />}
                     </button>
-                    <ChevronRight size={20} className="history-arrow" />
+                    {openingId === item.id ? (
+                      <RefreshCw size={18} className="spin history-arrow" />
+                    ) : (
+                      <ChevronRight size={20} className="history-arrow" />
+                    )}
                   </div>
                 </div>
               );

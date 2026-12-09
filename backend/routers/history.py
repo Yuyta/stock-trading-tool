@@ -1,33 +1,130 @@
 import uuid
-from typing import List, Literal, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 import db_models
 from database import get_db
-from models import HistoryCreate, HistoryOut
+from models import (
+    HistoryComparison,
+    HistoryCreate,
+    HistoryDetail,
+    HistorySaveResponse,
+    HistorySummary,
+    HistoryTimelinePoint,
+)
 from routers.deps import require_csrf_if_cookie, require_current_user
+from services.history_metrics import (
+    build_comparison,
+    dump_metrics,
+    load_metrics,
+    metrics_from_result_json,
+)
 
 router = APIRouter(prefix="/api", tags=["history"])
 
+History = db_models.AnalysisHistory
+
 _SORT_COLUMNS = {
-    "created_at": db_models.AnalysisHistory.created_at,
-    "symbol": db_models.AnalysisHistory.symbol,
-    "symbol_name": db_models.AnalysisHistory.symbol_name,
-    "total_score": db_models.AnalysisHistory.total_score,
+    "created_at": History.created_at,
+    "symbol": History.symbol,
+    "symbol_name": History.symbol_name,
+    "total_score": History.total_score,
 }
 
+# 一覧・比較用のクエリでは result_json（約18KB）を DB から読み出さない
+_WITHOUT_RESULT_JSON = defer(History.result_json)
 
-@router.post("/history", response_model=HistoryOut)
+
+def _metrics_of(row: db_models.AnalysisHistory) -> Dict[str, Any]:
+    """行の指標を返す。未補完の古い行は result_json から算出する（その行だけ読み出しが発生する）。"""
+    metrics = load_metrics(row.metrics_json)
+    if metrics is None:
+        metrics = metrics_from_result_json(row.result_json)
+    return metrics
+
+
+def _find_previous(
+    db: Session,
+    user_id: uuid.UUID,
+    symbol: str,
+    trade_style: str,
+    before: Optional[datetime] = None,
+    exclude_id: Optional[uuid.UUID] = None,
+) -> Optional[db_models.AnalysisHistory]:
+    query = (
+        db.query(History)
+        .options(_WITHOUT_RESULT_JSON)
+        .filter(
+            History.user_id == user_id,
+            History.symbol == symbol,
+            History.trade_style == trade_style,
+        )
+    )
+    if before is not None:
+        query = query.filter(History.created_at <= before)
+    if exclude_id is not None:
+        query = query.filter(History.id != exclude_id)
+    return query.order_by(History.created_at.desc()).first()
+
+
+def _comparison(
+    previous: Optional[db_models.AnalysisHistory],
+    current_signal: str,
+    current_metrics: Dict[str, Any],
+) -> Optional[HistoryComparison]:
+    if previous is None:
+        return None
+    return HistoryComparison(
+        **build_comparison(
+            previous_id=previous.id,
+            previous_created_at=previous.created_at,
+            previous_signal=previous.signal,
+            current_signal=current_signal,
+            previous_metrics=_metrics_of(previous),
+            current_metrics=current_metrics,
+        )
+    )
+
+
+@router.post("/history", response_model=HistorySaveResponse)
 def save_history(
     history: HistoryCreate,
     _: None = Depends(require_csrf_if_cookie),
     current_user: db_models.User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    new_history = db_models.AnalysisHistory(
+    metrics = metrics_from_result_json(history.result_json)
+    # 追加前に直前の分析を探す（今回の行と取り違えないため）
+    previous = _find_previous(db, current_user.id, history.symbol, history.trade_style)
+    comparison = _comparison(previous, history.signal, metrics)
+
+    # id と作成日時をアプリ側で決めておき、commit 後に行全体（result_json を含む）を再読込しない
+    new_id = uuid.uuid4()
+    created_at = datetime.now(timezone.utc)
+    db.add(
+        History(
+            id=new_id,
+            user_id=current_user.id,
+            symbol=history.symbol,
+            symbol_name=history.symbol_name,
+            trade_style=history.trade_style,
+            signal=history.signal,
+            total_score=history.total_score,
+            max_score=history.max_score,
+            analysis_mode=history.analysis_mode,
+            result_json=history.result_json,
+            metrics_json=dump_metrics(metrics),
+            created_at=created_at,
+        )
+    )
+    db.commit()
+
+    return HistorySaveResponse(
+        id=new_id,
         user_id=current_user.id,
         symbol=history.symbol,
         symbol_name=history.symbol_name,
@@ -36,15 +133,12 @@ def save_history(
         total_score=history.total_score,
         max_score=history.max_score,
         analysis_mode=history.analysis_mode,
-        result_json=history.result_json,
+        created_at=created_at,
+        comparison=comparison,
     )
-    db.add(new_history)
-    db.commit()
-    db.refresh(new_history)
-    return new_history
 
 
-@router.get("/history", response_model=List[HistoryOut])
+@router.get("/history", response_model=List[HistorySummary])
 def get_histories(
     symbol: Optional[str] = Query(default=None, max_length=50),
     sort_by: Literal["created_at", "symbol", "symbol_name", "total_score"] = "created_at",
@@ -53,8 +147,10 @@ def get_histories(
     current_user: db_models.User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    query = db.query(db_models.AnalysisHistory).filter(
-        db_models.AnalysisHistory.user_id == current_user.id
+    query = (
+        db.query(History)
+        .options(_WITHOUT_RESULT_JSON, defer(History.metrics_json))
+        .filter(History.user_id == current_user.id)
     )
 
     if symbol:
@@ -65,14 +161,75 @@ def get_histories(
             pattern = f"%{escaped}%"
             query = query.filter(
                 or_(
-                    db_models.AnalysisHistory.symbol.ilike(pattern, escape="\\"),
-                    db_models.AnalysisHistory.symbol_name.ilike(pattern, escape="\\"),
+                    History.symbol.ilike(pattern, escape="\\"),
+                    History.symbol_name.ilike(pattern, escape="\\"),
                 )
             )
 
-    attr = _SORT_COLUMNS.get(sort_by, db_models.AnalysisHistory.created_at)
+    attr = _SORT_COLUMNS.get(sort_by, History.created_at)
     query = query.order_by(attr.desc() if order == "desc" else attr.asc())
     return query.limit(limit).all()
+
+
+@router.get("/history/timeline", response_model=List[HistoryTimelinePoint])
+def get_history_timeline(
+    symbol: str = Query(..., min_length=1, max_length=32),
+    trade_style: Optional[Literal["long_hold", "swing", "day"]] = None,
+    limit: int = Query(default=60, ge=1, le=200),
+    current_user: db_models.User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """銘柄ごとのスコア・株価の推移（古い順）。"""
+    query = (
+        db.query(History)
+        .options(_WITHOUT_RESULT_JSON)
+        .filter(History.user_id == current_user.id, History.symbol == symbol.strip().upper())
+    )
+    if trade_style:
+        query = query.filter(History.trade_style == trade_style)
+    rows = query.order_by(History.created_at.desc()).limit(limit).all()
+
+    points = []
+    for row in reversed(rows):
+        metrics = _metrics_of(row)
+        points.append(
+            HistoryTimelinePoint(
+                id=row.id,
+                created_at=row.created_at,
+                signal=row.signal,
+                trade_style=row.trade_style,
+                score_pct=metrics.get("score_pct"),
+                price=metrics.get("price"),
+                rsi=metrics.get("rsi"),
+            )
+        )
+    return points
+
+
+@router.get("/history/{history_id}", response_model=HistoryDetail)
+def get_history_detail(
+    history_id: uuid.UUID,
+    current_user: db_models.User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.query(History).filter(
+        History.id == history_id,
+        History.user_id == current_user.id,
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="履歴が見つかりません")
+
+    previous = _find_previous(
+        db,
+        current_user.id,
+        row.symbol,
+        row.trade_style,
+        before=row.created_at,
+        exclude_id=row.id,
+    )
+    detail = HistoryDetail.model_validate(row)
+    detail.comparison = _comparison(previous, row.signal, _metrics_of(row))
+    return detail
 
 
 @router.delete("/history/{history_id}")
@@ -82,10 +239,12 @@ def delete_history(
     current_user: db_models.User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    db_history = db.query(db_models.AnalysisHistory).filter(
-        db_models.AnalysisHistory.id == history_id,
-        db_models.AnalysisHistory.user_id == current_user.id,
-    ).first()
+    db_history = (
+        db.query(History)
+        .options(_WITHOUT_RESULT_JSON)
+        .filter(History.id == history_id, History.user_id == current_user.id)
+        .first()
+    )
 
     if not db_history:
         raise HTTPException(status_code=404, detail="履歴が見つかりません")

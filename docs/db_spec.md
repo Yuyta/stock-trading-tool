@@ -29,6 +29,7 @@ erDiagram
         float max_score "最大可能スコア"
         string analysis_mode "フル/標準/デイトレ"
         string result_json "詳細な分析結果（JSON形式）"
+        string metrics_json "比較・推移用の軽量指標（JSON形式）"
         datetime created_at "判定日時"
     }
 
@@ -87,7 +88,8 @@ erDiagram
 | `total_score`   | `Float`    |                 | 算出された総合スコア。                                        |
 | `max_score`     | `Float`    |                 | その時点での最大達成可能スコア。                              |
 | `analysis_mode` | `String`   |                 | `フルモード`, `デイトレモード` 等。                       |
-| `result_json`   | `String`   |                 | 全レイヤーの詳細データを含むJSON文字列。                      |
+| `result_json`   | `String`   |                 | 全レイヤーの詳細データを含むJSON文字列（約18KB、大半はチャート用データ）。詳細表示時のみ読み出す。 |
+| `metrics_json`  | `String`   | Nullable        | 前回比較・スコア推移用の軽量指標（株価・正規化スコア・RSI・レイヤー別スコア・先回り発火条件、数百バイト）。保存時に `result_json` から抽出。既存行は起動時に補完し、カラムが無い既存DBには `ensure_schema_compatibility` が自動追加する。 |
 | `created_at`    | `DateTime` |                 | 判定を実行した日時。                                          |
 
 ### 3. `webauthn_credentials` テーブル

@@ -41,6 +41,9 @@ class AnalysisHistory(Base):
     max_score = Column(Float, nullable=False)
     analysis_mode = Column(String, nullable=False)
     result_json = Column(String, nullable=False)  # JSON string of the full AnalysisResult
+    # 前回比較・スコア推移・答え合わせ用の軽量指標（数百バイトの JSON）。
+    # 一覧系 API で result_json（約18KB）を DB から読み出さずに済むようにするための冗長カラム。
+    metrics_json = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
