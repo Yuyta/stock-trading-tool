@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { BarChart3, AlertCircle } from 'lucide-react';
-import { AnalysisResult, AppSettings, TradeStyle } from './types';
+import { AnalysisResult, AppSettings, HistoryComparison, HistorySaveResponse, TradeStyle } from './types';
 import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
@@ -14,6 +14,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { PriceChart } from './components/PriceChart';
 import { LayerBreakdown } from './components/LayerBreakdown';
+import { ComparisonCard } from './components/ComparisonCard';
 import { formatSignedPct } from './utils/shareReport';
 import './App.css';
 
@@ -59,6 +60,8 @@ export default function App() {
   const [tradeStyle, setTradeStyle] = useState<TradeStyle>('long_hold');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  // 同じ銘柄・同じ投資スタイルの前回分析との差分（ログイン時のみ）
+  const [comparison, setComparison] = useState<HistoryComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
@@ -114,6 +117,7 @@ export default function App() {
     if (!currentSymbol.trim()) return;
     setIsAnalyzing(true);
     setResult(null);
+    setComparison(null);
     setError(null);
     try {
       const data = await apiFetch<AnalysisResult>('/api/analyze', {
@@ -132,7 +136,7 @@ export default function App() {
       // ログイン中なら履歴を保存
       if (user) {
         try {
-          await apiFetch('/api/history', {
+          const saved = await apiFetch<HistorySaveResponse>('/api/history', {
             method: 'POST',
             requireCsrf: true,
             body: JSON.stringify({
@@ -146,6 +150,7 @@ export default function App() {
               result_json: JSON.stringify(data)
             }),
           });
+          setComparison(saved.comparison ?? null);
         } catch (saveErr) {
           console.error('Failed to save history:', saveErr);
           if (isUnauthorized(saveErr)) {
@@ -383,8 +388,9 @@ export default function App() {
         {view === 'history' ? (
           <History
             onBack={() => setView('home')}
-            onSelectDetail={(res) => {
+            onSelectDetail={(res, previousComparison) => {
               setResult(res);
+              setComparison(previousComparison);
               setView('home');
               // スムーズに結果パネルへスクロール
               setTimeout(() => {
@@ -447,6 +453,8 @@ export default function App() {
               {result && !isAnalyzing && (
                 <div className="result-body animate-slide-in">
                   <SummaryCard result={result} isSharing={isSharing} onShare={() => { void handleShare(); }} />
+
+                  {comparison && <ComparisonCard comparison={comparison} formatPrice={formatPrice} />}
 
                   {result.error && (
                     <div className="alert-box warning">

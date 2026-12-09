@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 
 import db_models
 from config import ALLOWED_ORIGINS, CORS_ORIGIN_REGEX, IS_PRODUCTION
-from database import engine, ensure_schema_compatibility
+from database import SessionLocal, engine, ensure_schema_compatibility
 from rate_limiter import get_client_ip, rate_limiter
 from routers import analysis, auth, history, passkeys
 from security_logging import configure_logging
@@ -14,6 +14,23 @@ logger = configure_logging()
 # DB初期化・既存テーブル互換マイグレーション
 db_models.Base.metadata.create_all(bind=engine)
 ensure_schema_compatibility(engine)
+
+
+def _backfill_history_metrics() -> None:
+    """既存履歴の metrics_json を補完する。失敗しても API の起動は止めない。"""
+    from services.history_metrics import backfill_history_metrics
+
+    db = SessionLocal()
+    try:
+        backfill_history_metrics(db)
+    except Exception:
+        db.rollback()
+        logger.exception("Failed to backfill history metrics")
+    finally:
+        db.close()
+
+
+_backfill_history_metrics()
 
 app = FastAPI(
     title="Stock Analyzer API",

@@ -184,6 +184,7 @@ export interface AuthState {
   isLoading: boolean;
 }
 
+/** 履歴一覧の1件（一覧 API は通信量削減のため result_json を返さない） */
 export interface AnalysisHistory {
   id: string;
   user_id: string;
@@ -194,8 +195,55 @@ export interface AnalysisHistory {
   total_score?: number;
   max_score: number;
   analysis_mode: string;
-  result_json: string;
   created_at: string;
+}
+
+export interface LayerDelta {
+  key: string;
+  label: string;
+  previous?: number | null;
+  current?: number | null;
+  max_score?: number | null;
+  delta?: number | null;
+}
+
+/** 同じ銘柄・同じ投資スタイルの直前の分析との差分 */
+export interface HistoryComparison {
+  previous_id: string;
+  previous_created_at: string;
+  previous_signal: string;
+  current_signal: string;
+  signal_changed: boolean;
+  previous_score_pct?: number | null;
+  current_score_pct?: number | null;
+  score_delta?: number | null;
+  previous_price?: number | null;
+  current_price?: number | null;
+  price_change_pct?: number | null;
+  previous_rsi?: number | null;
+  current_rsi?: number | null;
+  layers: LayerDelta[];
+  new_conditions: string[];
+  lost_conditions: string[];
+}
+
+export interface AnalysisHistoryDetail extends AnalysisHistory {
+  result_json: string;
+  comparison?: HistoryComparison | null;
+}
+
+export interface HistorySaveResponse extends AnalysisHistory {
+  comparison?: HistoryComparison | null;
+}
+
+export interface HistoryTimelinePoint {
+  id: string;
+  created_at: string;
+  signal: string;
+  trade_style: string;
+  score_pct?: number | null;
+  price?: number | null;
+  rsi?: number | null;
 }
 
 export interface SearchResult {
