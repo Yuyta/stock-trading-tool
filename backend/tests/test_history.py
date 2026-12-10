@@ -1,49 +1,14 @@
 import json
+import time
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import db_models
-from database import Base, ensure_schema_compatibility, get_db
-from main import app
-from rate_limiter import login_guard, rate_limiter
+from database import ensure_schema_compatibility
 from services.history_metrics import backfill_history_metrics, build_comparison, extract_metrics
-
-
-@pytest.fixture()
-def session_factory():
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
-    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    yield factory
-    Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture()
-def client(session_factory):
-    def override_get_db():
-        db = session_factory()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override_get_db
-    rate_limiter.reset()
-    login_guard.reset()
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-    rate_limiter.reset()
-    login_guard.reset()
 
 
 def _login(client: TestClient, username: str = "alice") -> str:
@@ -85,6 +50,7 @@ def _save(client: TestClient, csrf: str, result: dict, trade_style: str = "swing
         headers={"X-CSRF-Token": csrf},
     )
     assert resp.status_code == 200, resp.text
+    time.sleep(0.02)  # Windows の時計分解能（約15ms）で作成日時が同値にならないようにする
     return resp.json()
 
 
@@ -229,6 +195,29 @@ def test_backfill_fills_missing_metrics(session_factory):
         for row in db.query(db_models.AnalysisHistory).all()
     )
     assert prices == [False, True, True]
+    db.close()
+
+
+def test_backfill_upgrades_outdated_metrics_version(session_factory):
+    """旧バージョン（v1: stop_base なし）の metrics は起動時に1回だけ作り直す"""
+    from services.history_metrics import METRICS_VERSION
+
+    db = session_factory()
+    user = db_models.User(username="dave", hashed_password="x")
+    db.add(user)
+    db.commit()
+    result = {**_result("Buy", 60, 100, 50, []), "risk": {"trailing_stop_base": 93.0}}
+    db.add(db_models.AnalysisHistory(
+        user_id=user.id, symbol="AAPL", trade_style="swing", signal="Buy", total_score=60, max_score=100,
+        analysis_mode="基本モード", result_json=json.dumps(result),
+        metrics_json=json.dumps({"v": 1, "price": 100.0}, separators=(",", ":")),
+    ))
+    db.commit()
+
+    assert backfill_history_metrics(db) == 1
+    assert backfill_history_metrics(db) == 0
+    metrics = json.loads(db.query(db_models.AnalysisHistory).one().metrics_json)
+    assert metrics["v"] == METRICS_VERSION and metrics["stop_base"] == 93.0
     db.close()
 
 

@@ -1,7 +1,7 @@
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
@@ -373,8 +373,62 @@ class HistorySummary(BaseModel):
     max_score: float
     analysis_mode: str
     created_at: UtcDatetime
+    note: Optional[str] = None
+    tags: List[str] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def parse_tags(cls, v: Any) -> List[str]:
+        """DB には JSON 配列文字列で保存している。"""
+        if v is None:
+            return []
+        if isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                return []
+        return [t for t in v if isinstance(t, str)] if isinstance(v, list) else []
+
+
+NOTE_MAX_LENGTH = 1000
+TAG_MAX_LENGTH = 20
+TAG_MAX_COUNT = 10
+_NOTE_WHITESPACE = {chr(9), chr(10)}  # メモではタブと改行だけ制御文字として残す
+
+
+class HistoryAnnotate(BaseModel):
+    """履歴へのメモ・タグの更新（指定した項目だけ更新する）。"""
+
+    note: Optional[str] = Field(default=None, max_length=NOTE_MAX_LENGTH)
+    tags: Optional[List[str]] = Field(default=None, max_length=50)
+
+    @field_validator("note")
+    @classmethod
+    def clean_note(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = "".join(ch for ch in v if ch.isprintable() or ch in _NOTE_WHITESPACE).strip()
+        return cleaned
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        result: List[str] = []
+        for raw in v:
+            tag = "".join(ch for ch in str(raw) if ch.isprintable()).strip().lstrip("#").strip()
+            if not tag:
+                continue
+            if len(tag) > TAG_MAX_LENGTH:
+                raise ValueError(f"タグは{TAG_MAX_LENGTH}文字以内にしてください")
+            if tag not in result:
+                result.append(tag)
+        if len(result) > TAG_MAX_COUNT:
+            raise ValueError(f"タグは{TAG_MAX_COUNT}個までです")
+        return result
 
 
 class LayerDelta(BaseModel):
@@ -427,3 +481,205 @@ class HistoryTimelinePoint(BaseModel):
     score_pct: Optional[float] = None
     price: Optional[float] = None
     rsi: Optional[float] = None
+
+
+# ===== 答え合わせ（シグナル成績） =====
+
+class PerformanceStats(BaseModel):
+    horizon: int
+    evaluated: int
+    win_rate: Optional[float] = None
+    avg_return: Optional[float] = None
+    median_return: Optional[float] = None
+    best: Optional[float] = None
+    worst: Optional[float] = None
+
+
+class PerformanceGroup(BaseModel):
+    group: str
+    label: str
+    count: int
+    results: List[PerformanceStats]
+
+
+class PerformanceReturn(BaseModel):
+    horizon: int
+    return_pct: Optional[float] = None
+
+
+class PerformanceItem(BaseModel):
+    history_id: uuid.UUID
+    symbol: str
+    symbol_name: Optional[str] = None
+    signal: str
+    group: str
+    created_at: UtcDatetime
+    base_price: Optional[float] = None
+    returns: List[PerformanceReturn]
+
+
+class MyScorePerformance(BaseModel):
+    """マイスコアが閾値以上だった分析を「買い」とみなした場合の成績。"""
+
+    threshold: float
+    count: int
+    results: List[PerformanceStats]
+
+
+class PerformanceResponse(BaseModel):
+    trade_style: str
+    horizons: List[int]
+    analyzed_count: int
+    symbol_count: int
+    truncated: bool
+    missing_symbols: List[str] = []
+    groups: List[PerformanceGroup]
+    items: List[PerformanceItem]
+    my_score: Optional[MyScorePerformance] = None
+
+
+# ===== ウォッチリスト =====
+
+def _clean_symbol(v: str) -> str:
+    cleaned = v.strip().upper()
+    if not _SYMBOL_RE.match(cleaned):
+        raise ValueError("銘柄コードの形式が不正です（半角英数字および . - ^ = のみ15文字以内）")
+    return cleaned
+
+
+def _clean_text(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    cleaned = "".join(ch for ch in v if ch.isprintable() or ch == "\n").strip()
+    return cleaned or None
+
+
+class WatchlistCreate(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=15)
+    symbol_name: Optional[str] = Field(default=None, max_length=200)
+
+    _symbol = field_validator("symbol")(classmethod(lambda cls, v: _clean_symbol(v)))
+    _name = field_validator("symbol_name")(classmethod(lambda cls, v: _clean_text(v)))
+
+
+class LatestAnalysis(BaseModel):
+    history_id: uuid.UUID
+    trade_style: str
+    signal: str
+    score_pct: Optional[float] = None
+    price: Optional[float] = None
+    created_at: UtcDatetime
+
+
+class WatchlistItemOut(BaseModel):
+    id: uuid.UUID
+    symbol: str
+    symbol_name: Optional[str] = None
+    created_at: UtcDatetime
+    latest: List[LatestAnalysis] = []  # 投資スタイルごとの最新の分析
+
+
+# ===== 保有銘柄 =====
+
+HOLDING_NOTE_MAX_LENGTH = 200
+_MAX_AMOUNT = 1_000_000_000
+
+
+def _validate_acquired_on(v: Optional[date]) -> Optional[date]:
+    if v is not None and v > date.today():
+        raise ValueError("取得日に未来の日付は指定できません")
+    return v
+
+
+class HoldingCreate(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=15)
+    symbol_name: Optional[str] = Field(default=None, max_length=200)
+    quantity: float = Field(..., gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    avg_cost: float = Field(..., gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    acquired_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=HOLDING_NOTE_MAX_LENGTH)
+
+    _symbol = field_validator("symbol")(classmethod(lambda cls, v: _clean_symbol(v)))
+    _texts = field_validator("symbol_name", "note")(classmethod(lambda cls, v: _clean_text(v)))
+    _acquired = field_validator("acquired_on")(classmethod(lambda cls, v: _validate_acquired_on(v)))
+
+
+class HoldingUpdate(BaseModel):
+    """送られた項目だけ更新する（銘柄コードは変更不可）。"""
+
+    quantity: Optional[float] = Field(default=None, gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    avg_cost: Optional[float] = Field(default=None, gt=0, le=_MAX_AMOUNT, allow_inf_nan=False)
+    acquired_on: Optional[date] = None
+    note: Optional[str] = Field(default=None, max_length=HOLDING_NOTE_MAX_LENGTH)
+
+    _texts = field_validator("note")(classmethod(lambda cls, v: _clean_text(v)))
+    _acquired = field_validator("acquired_on")(classmethod(lambda cls, v: _validate_acquired_on(v)))
+
+
+class HoldingOut(BaseModel):
+    id: uuid.UUID
+    symbol: str
+    symbol_name: Optional[str] = None
+    currency: str
+    quantity: float
+    avg_cost: float
+    acquired_on: Optional[date] = None
+    note: Optional[str] = None
+    created_at: UtcDatetime
+    cost_basis: float
+    current_price: Optional[float] = None
+    price_date: Optional[date] = None
+    price_source: Optional[str] = None  # "close"（直近終値）| "analysis"（最新分析時の株価）
+    market_value: Optional[float] = None
+    unrealized_pl: Optional[float] = None
+    unrealized_pl_pct: Optional[float] = None
+    latest_signal: Optional[str] = None
+    latest_trade_style: Optional[str] = None
+    latest_analysis_at: Optional[UtcDatetime] = None
+    stop_base: Optional[float] = None
+    stop_distance_pct: Optional[float] = None  # 現在値から損切り目安までの距離（%）。マイナスなら割り込み
+    alerts: List[str] = []
+
+
+class PortfolioTotal(BaseModel):
+    currency: str
+    cost_basis: float
+    market_value: Optional[float] = None
+    unrealized_pl: Optional[float] = None
+    unrealized_pl_pct: Optional[float] = None
+    priced_count: int
+    holding_count: int
+
+
+class PortfolioOut(BaseModel):
+    holdings: List[HoldingOut]
+    totals: List[PortfolioTotal]
+
+
+# ===== ユーザー設定（マイスコア） =====
+
+_WEIGHT = Field(default=1.0, ge=0, le=3, allow_inf_nan=False)
+
+
+class LayerWeights(BaseModel):
+    """レイヤーごとの重み（0 でそのレイヤーを無視）。"""
+
+    fundamental: float = _WEIGHT
+    technical: float = _WEIGHT
+    qualitative: float = _WEIGHT
+    income: float = _WEIGHT
+    accumulation: float = _WEIGHT
+
+
+class UserPreferences(BaseModel):
+    default_trade_style: Optional[Literal["long_hold", "swing", "day"]] = None
+    my_score_enabled: bool = False
+    layer_weights: LayerWeights = Field(default_factory=LayerWeights)
+    buy_threshold: float = Field(default=60.0, ge=0, le=100, allow_inf_nan=False)
+
+    @field_validator("layer_weights")
+    @classmethod
+    def require_some_weight(cls, v: LayerWeights) -> LayerWeights:
+        if sum(v.model_dump().values()) <= 0:
+            raise ValueError("少なくとも1つのレイヤーに重みを付けてください")
+        return v

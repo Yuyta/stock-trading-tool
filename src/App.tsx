@@ -1,11 +1,17 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { BarChart3, AlertCircle } from 'lucide-react';
-import { AnalysisResult, AppSettings, HistoryComparison, HistorySaveResponse, TradeStyle } from './types';
+import { BarChart3, AlertCircle, Eye } from 'lucide-react';
+import { AnalysisResult, AppSettings, AppView, HistoryComparison, TradeStyle, UserPreferences } from './types';
+import { analyzeSymbol, defaultTimeframe, saveAnalysisHistory } from './api/analysis';
+import { DEFAULT_PREFERENCES } from './utils/myScore';
+import { PreferencesModal } from './components/PreferencesModal';
+import { MyScoreBadge } from './components/MyScoreBadge';
 import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
 import { PasskeyModal } from './PasskeyModal';
 import { History } from './History';
+import { Watchlist } from './Watchlist';
+import { Portfolio } from './Portfolio';
 import { apiFetch, isUnauthorized } from './api/client';
 import { Header } from './components/Header';
 import { SearchSection } from './components/SearchSection';
@@ -70,7 +76,12 @@ export default function App() {
   const [showAuth, setShowAuth] = useState(false);
   const [showPasskeys, setShowPasskeys] = useState(false);
   const { user, logout, setUser } = useAuth();
-  const [view, setView] = useState<'home' | 'history'>('home');
+  const [view, setView] = useState<AppView>('home');
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [showPreferences, setShowPreferences] = useState(false);
+  const [isSavingPreferences, setIsSavingPreferences] = useState(false);
+  // 既定の投資スタイルはログインしたユーザーごとに1回だけ適用する（その後の手動変更を上書きしない）
+  const appliedDefaultStyleFor = useRef<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
@@ -106,6 +117,54 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!user) {
+      setPreferences(DEFAULT_PREFERENCES);
+      appliedDefaultStyleFor.current = null;
+      return;
+    }
+    let cancelled = false;
+    apiFetch<UserPreferences>('/api/preferences')
+      .then((prefs) => {
+        if (cancelled) return;
+        setPreferences(prefs);
+        if (prefs.default_trade_style && appliedDefaultStyleFor.current !== user.id) {
+          setTradeStyle(prefs.default_trade_style);
+          setTimeframe(defaultTimeframe(prefs.default_trade_style));
+        }
+        appliedDefaultStyleFor.current = user.id;
+      })
+      .catch(() => {
+        // 設定が読めなくても分析はできるので既定値のまま続ける
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const savePreferences = async (prefs: UserPreferences) => {
+    setIsSavingPreferences(true);
+    try {
+      const saved = await apiFetch<UserPreferences>('/api/preferences', {
+        method: 'PUT',
+        requireCsrf: true,
+        body: JSON.stringify(prefs),
+      });
+      setPreferences(saved);
+      setShowPreferences(false);
+      notify('success', 'マイスコア設定を保存しました。');
+    } catch (e) {
+      if (isUnauthorized(e)) {
+        setUser(null);
+        notify('error', 'ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
+      notify('error', e instanceof Error ? e.message : '設定を保存できませんでした。');
+    } finally {
+      setIsSavingPreferences(false);
+    }
+  };
+
   const handleSaveSettings = (s: AppSettings) => {
     setSettings(s);
     saveSettings(s);
@@ -120,36 +179,14 @@ export default function App() {
     setComparison(null);
     setError(null);
     try {
-      const data = await apiFetch<AnalysisResult>('/api/analyze', {
-        method: 'POST',
-        body: JSON.stringify({
-          symbol: currentSymbol.trim().toUpperCase(),
-          timeframe,
-          trade_style: tradeStyle,
-          jquants_refresh_token: settings.jquantsRefreshToken || undefined,
-          gemini_api_key: settings.geminiApiKey || undefined,
-        }),
-      });
+      const data = await analyzeSymbol({ symbol: currentSymbol, timeframe, tradeStyle, settings });
       setResult(data);
       setSymbol(data.symbol); // 正しいシンボル（例: 7867）に更新
 
       // ログイン中なら履歴を保存
       if (user) {
         try {
-          const saved = await apiFetch<HistorySaveResponse>('/api/history', {
-            method: 'POST',
-            requireCsrf: true,
-            body: JSON.stringify({
-              symbol: data.symbol,
-              symbol_name: data.symbol_name,
-              trade_style: data.trade_style,
-              signal: data.signal,
-              total_score: data.total_score,
-              max_score: data.max_score,
-              analysis_mode: data.analysis_mode,
-              result_json: JSON.stringify(data)
-            }),
-          });
+          const saved = await saveAnalysisHistory(data);
           setComparison(saved.comparison ?? null);
         } catch (saveErr) {
           console.error('Failed to save history:', saveErr);
@@ -165,6 +202,45 @@ export default function App() {
       setError(e instanceof Error ? e.message : '通信エラー');
     } finally {
       setIsAnalyzing(false);
+    }
+  };
+
+  /** 履歴・ウォッチリストから選んだ結果を分析画面に表示する */
+  const showResult = (res: AnalysisResult, previousComparison: HistoryComparison | null) => {
+    setResult(res);
+    setComparison(previousComparison);
+    setError(null);
+    setView('home');
+    // スムーズに結果パネルへスクロール
+    setTimeout(() => {
+      const resultsPanel = document.querySelector('.result-panel');
+      resultsPanel?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
+  };
+
+  /** 保有銘柄などから選んだ銘柄を、今の投資スタイルで分析する */
+  const analyzeFromList = (target: string) => {
+    setView('home');
+    setSymbol(target);
+    void handleAnalyze(target);
+  };
+
+  const addToWatchlist = async () => {
+    if (!result) return;
+    try {
+      await apiFetch('/api/watchlist', {
+        method: 'POST',
+        requireCsrf: true,
+        body: JSON.stringify({ symbol: result.symbol, symbol_name: result.symbol_name }),
+      });
+      notify('success', `${result.symbol} をウォッチリストに追加しました。`);
+    } catch (e) {
+      if (isUnauthorized(e)) {
+        setUser(null);
+        notify('error', 'ログイン情報を確認できませんでした。もう一度ログインしてください。');
+        return;
+      }
+      notify('error', e instanceof Error ? e.message : 'ウォッチリストに追加できませんでした。');
     }
   };
 
@@ -350,6 +426,15 @@ export default function App() {
         <AuthModal onClose={() => setShowAuth(false)} onSuccessMessage={(message) => notify('success', message)} />
       )}
 
+      {showPreferences && user && (
+        <PreferencesModal
+          preferences={preferences}
+          isBusy={isSavingPreferences}
+          onSave={(prefs) => { void savePreferences(prefs); }}
+          onCancel={() => setShowPreferences(false)}
+        />
+      )}
+
       {showPasskeys && user && (
         <PasskeyModal onClose={() => setShowPasskeys(false)} onNotify={notify} />
       )}
@@ -380,25 +465,18 @@ export default function App() {
         onOpenAuth={() => setShowAuth(true)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenPasskeys={() => setShowPasskeys(true)}
+        onOpenPreferences={() => setShowPreferences(true)}
         onLogout={() => { void logout(); }}
         onRequestWithdraw={() => setShowWithdrawConfirm(true)}
       />
 
       <main className="main-content">
         {view === 'history' ? (
-          <History
-            onBack={() => setView('home')}
-            onSelectDetail={(res, previousComparison) => {
-              setResult(res);
-              setComparison(previousComparison);
-              setView('home');
-              // スムーズに結果パネルへスクロール
-              setTimeout(() => {
-                const resultsPanel = document.querySelector('.result-panel');
-                resultsPanel?.scrollIntoView({ behavior: 'smooth' });
-              }, 100);
-            }}
-          />
+          <History onBack={() => setView('home')} onSelectDetail={showResult} onNotify={notify} />
+        ) : view === 'watchlist' ? (
+          <Watchlist settings={settings} onBack={() => setView('home')} onOpenResult={showResult} onNotify={notify} />
+        ) : view === 'portfolio' ? (
+          <Portfolio onBack={() => setView('home')} onAnalyzeSymbol={analyzeFromList} onNotify={notify} />
         ) : (
           <>
             <div>
@@ -426,6 +504,12 @@ export default function App() {
                   <AlertCircle className="card-icon" />
                   <span>AI 判定結果</span>
                 </div>
+                {user && result && !isAnalyzing && (
+                  <button type="button" className="button secondary small" onClick={() => { void addToWatchlist(); }}>
+                    <Eye size={15} />
+                    <span>ウォッチリストに追加</span>
+                  </button>
+                )}
               </div>
 
               {!result && !isAnalyzing && !error && (
@@ -453,6 +537,10 @@ export default function App() {
               {result && !isAnalyzing && (
                 <div className="result-body animate-slide-in">
                   <SummaryCard result={result} isSharing={isSharing} onShare={() => { void handleShare(); }} />
+
+                  {user && preferences.my_score_enabled && (
+                    <MyScoreBadge result={result} preferences={preferences} onEdit={() => setShowPreferences(true)} />
+                  )}
 
                   {comparison && <ComparisonCard comparison={comparison} formatPrice={formatPrice} />}
 

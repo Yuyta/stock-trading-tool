@@ -72,3 +72,18 @@ def test_unhandled_error_returns_json_with_cors_headers():
     assert response.json() == {"detail": "サーバー内部でエラーが発生しました"}
     assert response.headers.get("access-control-allow-origin") == origin
     assert response.headers.get("x-content-type-options") == "nosniff"
+
+
+def test_cors_preflight_allows_every_method_the_frontend_uses():
+    """フロントは別オリジンから PUT（設定保存）・PATCH・DELETE も送るので、プリフライトで許可されること"""
+    from config import ALLOWED_ORIGINS
+
+    origin = ALLOWED_ORIGINS[0] if ALLOWED_ORIGINS else "http://localhost:5173"
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        response = TestClient(app).options(
+            "/api/preferences",
+            headers={"Origin": origin, "Access-Control-Request-Method": method,
+                     "Access-Control-Request-Headers": "content-type,x-csrf-token"},
+        )
+        assert response.status_code == 200, method
+        assert method in response.headers.get("access-control-allow-methods", ""), method

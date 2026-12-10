@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-METRICS_VERSION = 1
+METRICS_VERSION = 2
 
 # (キー, 表示名, スコアのフィールド名)
 LAYER_DEFS = (
@@ -52,6 +52,7 @@ def extract_metrics(result: Dict[str, Any]) -> Dict[str, Any]:
     technical = _section(result, "technical")
     accumulation = _section(result, "accumulation")
     macro = _section(result, "macro")
+    risk = _section(result, "risk")
 
     score_pct = _num(result.get("normalized_score"))
     if score_pct is None:
@@ -92,6 +93,8 @@ def extract_metrics(result: Dict[str, Any]) -> Dict[str, Any]:
         "layers": layers,
         "acc_conditions": conditions,
         "macro_passed": macro_passed if isinstance(macro_passed, bool) else None,
+        # 損切り目安（保有銘柄の評価で使う）。v1 の行には無い
+        "stop_base": _num(risk.get("trailing_stop_base")),
     }
 
 
@@ -194,17 +197,23 @@ def build_comparison(
 
 
 def backfill_history_metrics(db: Session, batch_size: int = 50) -> int:
-    """metrics_json が未設定の既存履歴を補完する。補完した件数を返す。
+    """metrics_json が未設定、または古いバージョンの既存履歴を補完する。補完した件数を返す。
 
-    起動時に1回だけ実行される想定。result_json を読み出すため、対象は未補完の行に限る。
+    起動時に1回だけ実行される想定。result_json を読み出すため、対象は未補完・旧バージョンの行に限る
+    （dump_metrics は先頭が {"v":<版>, になるので、前方一致で現行版かどうかを判定できる）。
     """
+    from sqlalchemy import or_
+
     import db_models  # 循環 import を避けるため関数内で読み込む
 
     model = db_models.AnalysisHistory
+    current_prefix = '{"v":%d,%%' % METRICS_VERSION
     updated = 0
     last_id = None
     while True:
-        query = db.query(model).filter(model.metrics_json.is_(None))
+        query = db.query(model).filter(
+            or_(model.metrics_json.is_(None), ~model.metrics_json.like(current_prefix))
+        )
         if last_id is not None:
             query = query.filter(model.id > last_id)
         rows = query.order_by(model.id).limit(batch_size).all()

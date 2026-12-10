@@ -196,6 +196,8 @@ export interface AnalysisHistory {
   max_score: number;
   analysis_mode: string;
   created_at: string;
+  note?: string | null;
+  tags?: string[];
 }
 
 export interface LayerDelta {
@@ -251,4 +253,134 @@ export interface SearchResult {
   name: string;
   exchange: string;
   type: string;
+}
+
+// ===== 答え合わせ（シグナル成績） =====
+
+export interface PerformanceStats {
+  horizon: number;
+  evaluated: number;
+  win_rate?: number | null;
+  avg_return?: number | null;
+  median_return?: number | null;
+  best?: number | null;
+  worst?: number | null;
+}
+
+export interface PerformanceGroup {
+  group: 'strong_buy' | 'buy' | 'hold' | 'avoid' | string;
+  label: string;
+  count: number;
+  results: PerformanceStats[];
+}
+
+export interface PerformanceItem {
+  history_id: string;
+  symbol: string;
+  symbol_name?: string | null;
+  signal: string;
+  group: string;
+  created_at: string;
+  base_price?: number | null;
+  returns: { horizon: number; return_pct?: number | null }[];
+}
+
+export interface MyScorePerformance {
+  threshold: number;
+  count: number;
+  results: PerformanceStats[];
+}
+
+export interface PerformanceResponse {
+  trade_style: string;
+  horizons: number[];
+  analyzed_count: number;
+  symbol_count: number;
+  truncated: boolean;
+  missing_symbols: string[];
+  groups: PerformanceGroup[];
+  items: PerformanceItem[];
+  my_score?: MyScorePerformance | null;
+}
+
+// ===== 画面 =====
+
+export type AppView = 'home' | 'history' | 'watchlist' | 'portfolio';
+
+// ===== ウォッチリスト =====
+
+export interface LatestAnalysis {
+  history_id: string;
+  trade_style: string;
+  signal: string;
+  score_pct?: number | null;
+  price?: number | null;
+  created_at: string;
+}
+
+export interface WatchlistItem {
+  id: string;
+  symbol: string;
+  symbol_name?: string | null;
+  created_at: string;
+  latest: LatestAnalysis[];
+}
+
+// ===== 保有銘柄 =====
+
+export interface Holding {
+  id: string;
+  symbol: string;
+  symbol_name?: string | null;
+  currency: 'JPY' | 'USD' | string;
+  quantity: number;
+  avg_cost: number;
+  acquired_on?: string | null;
+  note?: string | null;
+  created_at: string;
+  cost_basis: number;
+  current_price?: number | null;
+  price_date?: string | null;
+  price_source?: 'close' | 'analysis' | null;
+  market_value?: number | null;
+  unrealized_pl?: number | null;
+  unrealized_pl_pct?: number | null;
+  latest_signal?: string | null;
+  latest_trade_style?: string | null;
+  latest_analysis_at?: string | null;
+  stop_base?: number | null;
+  stop_distance_pct?: number | null;
+  alerts: string[];
+}
+
+export interface PortfolioTotal {
+  currency: string;
+  cost_basis: number;
+  market_value?: number | null;
+  unrealized_pl?: number | null;
+  unrealized_pl_pct?: number | null;
+  priced_count: number;
+  holding_count: number;
+}
+
+export interface Portfolio {
+  holdings: Holding[];
+  totals: PortfolioTotal[];
+}
+
+// ===== ユーザー設定（マイスコア） =====
+
+export interface LayerWeights {
+  fundamental: number;
+  technical: number;
+  qualitative: number;
+  income: number;
+  accumulation: number;
+}
+
+export interface UserPreferences {
+  default_trade_style?: TradeStyle | null;
+  my_score_enabled: boolean;
+  layer_weights: LayerWeights;
+  buy_threshold: number;
 }

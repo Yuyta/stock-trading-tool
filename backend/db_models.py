@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Uuid
+from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, Uuid
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from database import Base
@@ -23,6 +23,9 @@ class User(Base):
         cascade="all, delete-orphan",
         order_by="WebAuthnCredential.created_at",
     )
+    watchlist_items = relationship("WatchlistItem", back_populates="user", cascade="all, delete-orphan")
+    holdings = relationship("Holding", back_populates="user", cascade="all, delete-orphan")
+    preferences = relationship("UserPreference", back_populates="user", cascade="all, delete-orphan", uselist=False)
 
 
 class AnalysisHistory(Base):
@@ -44,6 +47,9 @@ class AnalysisHistory(Base):
     # 前回比較・スコア推移・答え合わせ用の軽量指標（数百バイトの JSON）。
     # 一覧系 API で result_json（約18KB）を DB から読み出さずに済むようにするための冗長カラム。
     metrics_json = Column(String, nullable=True)
+    # 投資メモとタグ（タグは JSON 配列文字列）
+    note = Column(String, nullable=True)
+    tags = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -78,3 +84,48 @@ class WebAuthnChallenge(Base):
     user_id = Column(Uuid(as_uuid=True), nullable=True, index=True)
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class WatchlistItem(Base):
+    """ユーザーのウォッチリスト（1ユーザーあたりの上限は API 側で制御）。"""
+
+    __tablename__ = "watchlist_items"
+    __table_args__ = (UniqueConstraint("user_id", "symbol", name="uq_watchlist_user_symbol"),)
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    symbol = Column(String, nullable=False)
+    symbol_name = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", back_populates="watchlist_items")
+
+
+class Holding(Base):
+    """保有銘柄の記録（発注機能はなく、損益の確認だけに使う）。同じ銘柄を複数ロットで登録できる。"""
+
+    __tablename__ = "holdings"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    symbol = Column(String, nullable=False)
+    symbol_name = Column(String, nullable=True)
+    quantity = Column(Float, nullable=False)
+    avg_cost = Column(Float, nullable=False)  # 1株あたりの取得単価
+    acquired_on = Column(Date, nullable=True)
+    note = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", back_populates="holdings")
+
+
+class UserPreference(Base):
+    """ユーザー設定（マイスコアの重み・閾値、既定の投資スタイル）。JSON で保存する。"""
+
+    __tablename__ = "user_preferences"
+
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    prefs_json = Column(String, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    user = relationship("User", back_populates="preferences")

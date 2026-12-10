@@ -2234,3 +2234,481 @@
   opacity: 0.7;
   pointer-events: none;
 }
+
+/* ===== 答え合わせ ===== */
+.history-mode-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.performance-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.performance-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.performance-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.perf-table-wrap {
+  overflow-x: auto;
+}
+
+.perf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.perf-table th,
+.perf-table td {
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--border-glass);
+  text-align: left;
+  vertical-align: top;
+}
+
+.perf-table thead th {
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.perf-row-myscore th,
+.perf-row-myscore td {
+  background: rgba(59, 130, 246, 0.06);
+}
+
+.perf-win {
+  font-weight: 700;
+}
+
+.perf-avg.up {
+  color: var(--success);
+}
+
+.perf-avg.down {
+  color: var(--danger);
+}
+
+.perf-sub {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.perf-cell.muted {
+  color: var(--text-secondary);
+}
+
+.perf-section-title {
+  font-size: 0.9rem;
+  margin: 0.5rem 0 0;
+}
+
+.perf-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.perf-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(10rem, 2fr) 6rem 6rem minmax(10rem, 2fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.perf-item:hover {
+  border-color: var(--accent-primary);
+}
+
+.perf-item-symbol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.perf-item-date {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.perf-item-signal {
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.perf-item-returns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
+.perf-notes {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .perf-item {
+    grid-template-columns: 1fr auto;
+  }
+
+  .perf-item-returns {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+/* ===== ウォッチリスト ===== */
+.watchlist-add {
+  margin: 1rem 0 0.75rem;
+}
+
+.watchlist-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.watchlist-note {
+  margin: 0.5rem 0 1rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.watchlist-item.signal-changed {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+
+.watchlist-error {
+  color: var(--danger) !important;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-signal.muted {
+  color: var(--text-secondary);
+}
+
+.history-score .delta-badge {
+  margin-left: 0.35rem;
+}
+
+/* ===== 投資メモ・タグ ===== */
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.note-textarea {
+  resize: vertical;
+  min-height: 6rem;
+  font-family: inherit;
+  line-height: 1.5;
+}
+
+.note-counter {
+  align-self: flex-end;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.note-error {
+  font-size: 0.78rem;
+  color: var(--danger);
+}
+
+.tag-chip {
+  cursor: pointer;
+  color: var(--accent-primary) !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  font: inherit;
+}
+
+.tag-chip:hover {
+  border-color: var(--accent-primary) !important;
+}
+
+.history-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tag-filter-row {
+  margin-bottom: 0.75rem;
+}
+
+.tag-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-color: var(--accent-primary) !important;
+}
+
+.tag-filter-clear {
+  display: inline-flex;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.timeline-button.has-note {
+  color: var(--accent-primary) !important;
+  border-color: rgba(59, 130, 246, 0.4) !important;
+}
+
+/* ===== 銘柄比較 ===== */
+.compare-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 0.75rem;
+  border: 1px dashed var(--accent-primary);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.compare-checkbox {
+  width: 18px;
+  height: 18px;
+  margin-right: 0.75rem;
+  accent-color: var(--accent-primary);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.history-item.is-selected {
+  border-color: var(--accent-primary);
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.compare-chart {
+  width: 100%;
+  height: 320px;
+}
+
+.compare-table td,
+.compare-table th {
+  white-space: nowrap;
+}
+
+/* ===== 保有銘柄 ===== */
+.holding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.holding-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.holding-form-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.portfolio-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.portfolio-total-card {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.portfolio-total-value {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 0.2rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.portfolio-total-pl,
+.portfolio-pl {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.portfolio-total-pl.up,
+.portfolio-pl.up {
+  color: var(--success);
+}
+
+.portfolio-total-pl.down,
+.portfolio-pl.down {
+  color: var(--danger);
+}
+
+.portfolio-table tr.has-alert td:first-child {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+
+.portfolio-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--warning);
+}
+
+.portfolio-actions {
+  white-space: nowrap;
+}
+
+.portfolio-actions .button {
+  margin-left: 0.25rem;
+}
+
+@media (max-width: 768px) {
+  .holding-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== マイスコア ===== */
+.my-score-badge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 0.85rem;
+}
+
+.my-score-badge svg {
+  color: var(--accent-primary);
+}
+
+.my-score-badge.passed {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: var(--success-bg);
+}
+
+.my-score-label {
+  color: var(--text-secondary);
+}
+
+.my-score-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.my-score-rule {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.my-score-edit {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--accent-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.prefs-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.prefs-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.prefs-weights {
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem 0.8rem;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.prefs-weights:disabled {
+  opacity: 0.5;
+}
+
+.prefs-weight-row {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr 5.5rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.prefs-weight-row input[type='range'] {
+  accent-color: var(--accent-primary);
+}
+
+.prefs-weight-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}

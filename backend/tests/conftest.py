@@ -1,4 +1,8 @@
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
@@ -53,3 +57,56 @@ def mock_macro_data():
         strong_sectors=["Technology"],
         weak_sectors=["Energy"]
     )
+
+
+# ===== API テスト用（インメモリ SQLite） =====
+
+@pytest.fixture()
+def session_factory():
+    from database import Base
+
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    yield factory
+    Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture()
+def client(session_factory):
+    from database import get_db
+    from main import app
+    from rate_limiter import login_guard, rate_limiter
+
+    def override_get_db():
+        db = session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    rate_limiter.reset()
+    login_guard.reset()
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    rate_limiter.reset()
+    login_guard.reset()
+
+
+@pytest.fixture()
+def login(client):
+    """ユーザーを登録してログインし、CSRF トークンを返す関数。"""
+
+    def _login(username: str = "alice") -> str:
+        client.cookies.clear()
+        assert client.post("/api/signup", json={"username": username, "password": "Password123"}).status_code == 201
+        assert client.post("/api/login", json={"username": username, "password": "Password123"}).status_code == 200
+        return client.cookies.get("csrf_token")
+
+    return _login
