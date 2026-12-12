@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, FileKey2, RefreshCw, Shield, X } from 'lucide-react';
+import { AlertCircle, FileKey2, KeyRound, RefreshCw, Shield, X } from 'lucide-react';
 import { isUnauthorized } from '../api/client';
 import { SecurityStatus, getSecurityStatus, regenerateRecoveryCodes } from '../api/security';
 import { useAuth } from '../AuthContext';
 import { isReauthCancelled, useReauth } from '../hooks/useReauth';
 import { PasskeySection } from './PasskeySection';
-import { PasswordSection } from './PasswordSection';
+import { PasswordSection, PasswordSectionHandle } from './PasswordSection';
 import { RecoveryCodesPanel } from './RecoveryCodesPanel';
 import { SecurityOverview } from './SecurityOverview';
-import { TotpSection } from './TotpSection';
+import { TotpSection, TotpSectionHandle } from './TotpSection';
 
 interface SecurityModalProps {
   onClose: () => void;
@@ -32,6 +32,10 @@ export function SecurityModal({ onClose, onNotify }: SecurityModalProps) {
   const [issued, setIssued] = useState<IssuedCodes | null>(null);
   const [regenerating, setRegenerating] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const totpRef = useRef<TotpSectionHandle>(null);
+  const passwordRef = useRef<PasswordSectionHandle>(null);
+  // パスキーを追加した直後に、残っているパスワードの入口をどう守るかを聞く
+  const [askAfterPasskey, setAskAfterPasskey] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -79,6 +83,10 @@ export function SecurityModal({ onClose, onNotify }: SecurityModalProps) {
     }
   };
 
+  const showPasskeyFollowUp = Boolean(
+    askAfterPasskey && status && status.password_login_enabled && !status.totp_enabled && status.passkey_count > 0,
+  );
+
   const needsRecoveryCodes = Boolean(status && (status.totp_enabled || !status.password_login_enabled));
 
   return (
@@ -124,9 +132,59 @@ export function SecurityModal({ onClose, onNotify }: SecurityModalProps) {
           ) : (
             <>
               <SecurityOverview status={status} />
-              <PasskeySection onNotify={onNotify} onChanged={() => void refresh()} />
-              <TotpSection status={status} onStatusChange={setStatus} onRecoveryCodes={showCodes} onNotify={onNotify} />
-              <PasswordSection status={status} onStatusChange={setStatus} onRecoveryCodes={showCodes} onNotify={onNotify} />
+              <PasskeySection
+                onNotify={onNotify}
+                onChanged={() => void refresh()}
+                onRegistered={() => setAskAfterPasskey(true)}
+              />
+              {showPasskeyFollowUp && (
+                <div className="passkey-follow-up" role="region" aria-labelledby="passkey-follow-up-title">
+                  <div className="passkey-follow-up-head">
+                    <KeyRound size={16} />
+                    <strong id="passkey-follow-up-title">パスワードでしかログインできない端末はありますか？</strong>
+                  </div>
+                  <p>パスワードでのログインが残っていると、パスワードが漏れたときに乗っ取られます。</p>
+                  <div className="passkey-follow-up-actions">
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => {
+                        setAskAfterPasskey(false);
+                        totpRef.current?.startSetup();
+                      }}
+                    >
+                      ある → 二要素認証を設定
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => {
+                        setAskAfterPasskey(false);
+                        passwordRef.current?.requestDisable();
+                      }}
+                    >
+                      ない → パスワードを無効に
+                    </button>
+                    <button type="button" className="text-button link-like" onClick={() => setAskAfterPasskey(false)}>
+                      あとで
+                    </button>
+                  </div>
+                </div>
+              )}
+              <TotpSection
+                ref={totpRef}
+                status={status}
+                onStatusChange={setStatus}
+                onRecoveryCodes={showCodes}
+                onNotify={onNotify}
+              />
+              <PasswordSection
+                ref={passwordRef}
+                status={status}
+                onStatusChange={setStatus}
+                onRecoveryCodes={showCodes}
+                onNotify={onNotify}
+              />
 
               {needsRecoveryCodes && (
                 <section className="security-section" aria-labelledby="security-recovery-title">

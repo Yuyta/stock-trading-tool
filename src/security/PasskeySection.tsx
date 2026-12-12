@@ -32,6 +32,8 @@ interface PasskeySectionProps {
   onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
   /** パスキーの件数が変わったとき（セキュリティ状態の再取得用） */
   onChanged?: () => void;
+  /** パスキーを登録できたとき（次の設定の案内用） */
+  onRegistered?: () => void;
 }
 
 const SESSION_EXPIRED_MESSAGE =
@@ -49,7 +51,7 @@ function formatDate(value: string | null): string {
 }
 
 /** セキュリティ設定内のパスキー一覧・追加・名前変更・削除 */
-export function PasskeySection({ onNotify, onChanged }: PasskeySectionProps) {
+export function PasskeySection({ onNotify, onChanged, onRegistered }: PasskeySectionProps) {
   const { setUser } = useAuth();
   const runWithReauth = useReauth();
   const supported = isPasskeySupported();
@@ -101,6 +103,7 @@ export function PasskeySection({ onNotify, onChanged }: PasskeySectionProps) {
       setPasskeys((current) => [...current, created]);
       onNotify?.('success', `パスキー「${created.name}」を登録しました。次回からパスキーでログインできます。`);
       onChanged?.();
+      onRegistered?.();
     } catch (err) {
       if (isReauthCancelled(err)) {
         // 本人確認を中止した場合は何もしない

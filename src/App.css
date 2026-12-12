@@ -2960,3 +2960,46 @@
     flex: 1;
   }
 }
+
+.passkey-follow-up {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  animation: slideIn 0.3s ease-out;
+}
+
+.passkey-follow-up-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+  font-size: 0.88rem;
+}
+
+.passkey-follow-up-head > svg {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.passkey-follow-up p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.passkey-follow-up-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.passkey-follow-up-actions .text-button.link-like {
+  align-self: center;
+  margin-left: auto;
+  color: var(--text-secondary);
+}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Smartphone, RefreshCw } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -12,13 +12,22 @@ interface TotpSectionProps {
   onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
+/** 外から設定を開始するための操作（パスキー追加直後の案内から使う） */
+export interface TotpSectionHandle {
+  startSetup: () => void;
+}
+
 function formatSecret(secret: string): string {
   return secret.replace(/(.{4})/g, '$1 ').trim();
 }
 
 /** 認証アプリ（Google Authenticator / Microsoft Authenticator / 1Password など）による二要素認証 */
-export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify }: TotpSectionProps) {
+export const TotpSection = forwardRef<TotpSectionHandle, TotpSectionProps>(function TotpSection(
+  { status, onStatusChange, onRecoveryCodes, onNotify },
+  ref,
+) {
   const runWithReauth = useReauth();
+  const sectionRef = useRef<HTMLElement>(null);
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,6 +46,13 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
       setBusy(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({
+    startSetup: () => {
+      sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      if (!setup && !busy) void handleStart();
+    },
+  }));
 
   const handleEnable = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,7 +91,7 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
   };
 
   return (
-    <section className="security-section" aria-labelledby="security-totp-title">
+    <section className="security-section" aria-labelledby="security-totp-title" ref={sectionRef}>
       <h3 className="security-section-title" id="security-totp-title">
         <Smartphone size={16} /> 二要素認証（認証アプリ）
         {status.totp_enabled ? (
@@ -178,4 +194,4 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
         )}
     </section>
   );
-}
+});

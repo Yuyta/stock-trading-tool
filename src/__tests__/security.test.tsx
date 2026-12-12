@@ -25,6 +25,7 @@ global.fetch = mockFetch;
 const mockUseAuth = vi.mocked(AuthContext.useAuth);
 const mockSupports = vi.mocked(SimpleWebAuthn.browserSupportsWebAuthn);
 const mockStartAuthentication = vi.mocked(SimpleWebAuthn.startAuthentication);
+const mockStartRegistration = vi.mocked(SimpleWebAuthn.startRegistration);
 
 const user = { id: 'user-1', username: 'alice', created_at: '2026-01-01T00:00:00Z' };
 
@@ -365,5 +366,92 @@ describe('SecurityModal', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '本人確認' })).not.toBeInTheDocument());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /認証アプリを設定/ })).toBeInTheDocument();
+  });
+
+  describe('after adding a passkey', () => {
+    const created = {
+      id: 'pk-1',
+      name: 'Windows Chrome',
+      created_at: '2026-12-12T00:00:00Z',
+      last_used_at: null,
+      backed_up: false,
+      transports: ['internal'],
+    };
+
+    function passkeyRoutes(getStatus: () => SecurityStatus, extra: Route[] = []): Route[] {
+      let registered = false;
+      return [
+        { method: 'GET', path: '/api/security', response: () => jsonResponse(getStatus()) },
+        { method: 'GET', path: '/api/passkeys', response: () => jsonResponse(registered ? [created] : []) },
+        {
+          method: 'POST',
+          path: '/api/passkeys/register/options',
+          response: () => jsonResponse({ challenge_id: 'reg-1', options: { challenge: 'xyz' } }),
+        },
+        {
+          method: 'POST',
+          path: '/api/passkeys/register/verify',
+          response: () => {
+            registered = true;
+            return jsonResponse(created, 201);
+          },
+        },
+        ...extra,
+      ];
+    }
+
+    beforeEach(() => {
+      mockStartRegistration.mockResolvedValue({ id: 'cred-1' } as never);
+    });
+
+    it('asks about password-only devices and starts 2FA setup when there are some', async () => {
+      let status = { ...baseStatus };
+      routeFetch(
+        passkeyRoutes(() => status, [
+          {
+            method: 'POST',
+            path: '/api/security/totp/setup',
+            response: () =>
+              jsonResponse({ secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x', qr_svg: 'data:image/svg+xml;base64,AA==' }),
+          },
+        ]),
+      );
+      renderModal();
+      await screen.findByText('パスワードのみ');
+      expect(screen.queryByText('パスワードでしかログインできない端末はありますか？')).not.toBeInTheDocument();
+
+      status = { ...status, passkey_count: 1 };
+      fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
+      expect(await screen.findByText('パスワードでしかログインできない端末はありますか？')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'ある → 二要素認証を設定' }));
+      expect(await screen.findByAltText('認証アプリ用の QR コード')).toBeInTheDocument();
+      expect(screen.queryByText('パスワードでしかログインできない端末はありますか？')).not.toBeInTheDocument();
+    });
+
+    it('offers to disable password login when every device can use passkeys', async () => {
+      let status = { ...baseStatus };
+      routeFetch(passkeyRoutes(() => status));
+      renderModal();
+      await screen.findByText('パスワードのみ');
+
+      status = { ...status, passkey_count: 1 };
+      fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'ない → パスワードを無効に' }));
+
+      expect(await screen.findByText('パスワードでのログインを無効にしますか？')).toBeInTheDocument();
+    });
+
+    it('does not ask when 2FA already protects the password', async () => {
+      let status = { ...baseStatus, totp_enabled: true, recovery_codes_remaining: 10 };
+      routeFetch(passkeyRoutes(() => status));
+      renderModal();
+      await screen.findByText('パスワード ＋ 二要素認証');
+
+      status = { ...status, passkey_count: 1 };
+      fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
+      expect(await screen.findByText('パスキー ＋ パスワード（二要素認証つき）')).toBeInTheDocument();
+      expect(screen.queryByText('パスワードでしかログインできない端末はありますか？')).not.toBeInTheDocument();
+    });
   });
 });

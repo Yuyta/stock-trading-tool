@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Lock, RefreshCw } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -12,6 +12,11 @@ interface PasswordSectionProps {
   onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
+/** 外からパスワードログインの無効化を始めるための操作（パスキー追加直後の案内から使う） */
+export interface PasswordSectionHandle {
+  requestDisable: () => void;
+}
+
 function validatePassword(password: string, confirm: string): string | null {
   if (password.length < 8) return 'パスワードは8文字以上にしてください';
   if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return 'パスワードは英字と数字をそれぞれ1文字以上含めてください';
@@ -20,8 +25,12 @@ function validatePassword(password: string, confirm: string): string | null {
 }
 
 /** パスワードの変更・パスワードログインの無効化 / 再有効化 */
-export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNotify }: PasswordSectionProps) {
+export const PasswordSection = forwardRef<PasswordSectionHandle, PasswordSectionProps>(function PasswordSection(
+  { status, onStatusChange, onRecoveryCodes, onNotify },
+  ref,
+) {
   const runWithReauth = useReauth();
+  const sectionRef = useRef<HTMLElement>(null);
   const [showForm, setShowForm] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -29,6 +38,13 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
   const [error, setError] = useState<string | null>(null);
   const [confirmDisable, setConfirmDisable] = useState(false);
   const enabled = status.password_login_enabled;
+
+  useImperativeHandle(ref, () => ({
+    requestDisable: () => {
+      sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      if (status.password_login_enabled && status.passkey_count > 0) setConfirmDisable(true);
+    },
+  }));
 
   const resetForm = () => {
     setShowForm(false);
@@ -83,7 +99,7 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
   };
 
   return (
-    <section className="security-section" aria-labelledby="security-password-title">
+    <section className="security-section" aria-labelledby="security-password-title" ref={sectionRef}>
       <h3 className="security-section-title" id="security-password-title">
         <Lock size={16} /> パスワード
         {enabled ? <span className="security-pill on">ログインに使用可</span> : <span className="security-pill off">無効（パスキー専用）</span>}
@@ -175,4 +191,4 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
         )}
     </section>
   );
-}
+});
