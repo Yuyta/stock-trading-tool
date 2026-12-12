@@ -14,6 +14,14 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     token_version = Column(Integer, default=1, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # False のときパスワードでのログイン・再認証を受け付けない（パスキー専用アカウント）
+    password_login_enabled = Column(Boolean, default=True, nullable=False)
+    # 認証アプリ（TOTP）による二要素認証。シークレットは暗号化して保存する。
+    totp_secret_enc = Column(String, nullable=True)
+    totp_enabled_at = Column(DateTime(timezone=True), nullable=True)
+    totp_last_step = Column(BigInteger, nullable=True)  # 同じコードの再利用を防ぐ
+    totp_pending_secret_enc = Column(String, nullable=True)
+    totp_pending_created_at = Column(DateTime(timezone=True), nullable=True)
 
     # リレーションシップとカスケード削除の設定
     histories = relationship("AnalysisHistory", back_populates="user", cascade="all, delete-orphan")
@@ -26,6 +34,11 @@ class User(Base):
     watchlist_items = relationship("WatchlistItem", back_populates="user", cascade="all, delete-orphan")
     holdings = relationship("Holding", back_populates="user", cascade="all, delete-orphan")
     preferences = relationship("UserPreference", back_populates="user", cascade="all, delete-orphan", uselist=False)
+    recovery_codes = relationship("RecoveryCode", back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def totp_enabled(self) -> bool:
+        return bool(self.totp_secret_enc)
 
 
 class AnalysisHistory(Base):
@@ -129,3 +142,17 @@ class UserPreference(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     user = relationship("User", back_populates="preferences")
+
+
+class RecoveryCode(Base):
+    """二要素認証・パスキーを使えなくなったときのリカバリーコード（ハッシュのみ保存、各1回限り）。"""
+
+    __tablename__ = "recovery_codes"
+
+    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash = Column(String, nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", back_populates="recovery_codes")

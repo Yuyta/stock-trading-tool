@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as SimpleWebAuthn from '@simplewebauthn/browser';
 import * as AuthContext from '../AuthContext';
 import { AuthModal } from '../AuthModal';
-import { PasskeyModal } from '../PasskeyModal';
+import { PasskeySection } from '../security/PasskeySection';
+import { ReauthProvider } from '../security/ReauthProvider';
 import { describePasskeyError, guessDeviceName, isPasskeyCancelled } from '../api/passkeys';
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -166,7 +167,7 @@ describe('AuthModal passkey login', () => {
   });
 });
 
-describe('PasskeyModal', () => {
+describe('PasskeySection', () => {
   const existing = {
     id: 'pk-1',
     name: 'iPhone',
@@ -195,7 +196,11 @@ describe('PasskeyModal', () => {
     ]);
     const onNotify = vi.fn();
 
-    render(<PasskeyModal onClose={vi.fn()} onNotify={onNotify} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection onNotify={onNotify} />
+      </ReauthProvider>,
+    );
 
     expect(await screen.findByText('iPhone')).toBeInTheDocument();
     expect(screen.getByText('同期')).toBeInTheDocument();
@@ -228,7 +233,11 @@ describe('PasskeyModal', () => {
       },
     ]);
 
-    render(<PasskeyModal onClose={vi.fn()} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection />
+      </ReauthProvider>,
+    );
     await screen.findByText('iPhone');
     fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
 
@@ -242,7 +251,11 @@ describe('PasskeyModal', () => {
       { method: 'DELETE', path: '/api/passkeys/pk-1', response: () => jsonResponse({ status: 'success' }) },
     ]);
 
-    render(<PasskeyModal onClose={vi.fn()} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection />
+      </ReauthProvider>,
+    );
     await screen.findByText('iPhone');
 
     fireEvent.click(screen.getByRole('button', { name: 'iPhone の名前を変更' }));
@@ -261,7 +274,11 @@ describe('PasskeyModal', () => {
   it('returns to logged-out state when the session has expired', async () => {
     routeFetch([{ method: 'GET', path: '/api/passkeys', response: () => jsonResponse({ detail: '認証が必要です' }, 401) }]);
 
-    render(<PasskeyModal onClose={vi.fn()} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection />
+      </ReauthProvider>,
+    );
 
     expect(await screen.findByText(/もう一度ログインしてください/)).toBeInTheDocument();
     expect(setUser).toHaveBeenCalledWith(null);

@@ -51,7 +51,14 @@ def create_access_token(
     token_version: int,
     username: Optional[str] = None,
     expires_delta: Optional[timedelta] = None,
+    auth_at: Optional[int] = None,
+    amr: Optional[str] = None,
 ) -> str:
+    """セッション用アクセストークン。
+
+    auth_at: 最後に本人確認（ログイン・再認証）した時刻（UNIX 秒）。重要操作の可否判定に使う。
+    amr: 本人確認の方法（pwd / pwd+totp / pwd+recovery / passkey / recovery）。
+    """
     now = datetime.now(timezone.utc)
     expire = now + (expires_delta if expires_delta else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode: Dict[str, Any] = {
@@ -64,7 +71,39 @@ def create_access_token(
     }
     if username:
         to_encode["usr"] = username
+    to_encode["auth_at"] = int(auth_at if auth_at is not None else now.timestamp())
+    if amr:
+        to_encode["amr"] = amr
     return jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def create_mfa_token(user_id: str, token_version: int, ttl_seconds: int) -> str:
+    """パスワード確認済み・二要素認証待ちを表す短命トークン（セッションとしては使えない）。"""
+    now = datetime.now(timezone.utc)
+    payload: Dict[str, Any] = {
+        "sub": str(user_id),
+        "tv": int(token_version),
+        "jti": str(uuid.uuid4()),
+        "type": "mfa",
+        "iat": now,
+        "exp": now + timedelta(seconds=ttl_seconds),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def decode_mfa_token(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "sub", "tv", "type"]},
+        )
+    except PyJWTError:
+        return None
+    if payload.get("type") != "mfa":
+        return None
+    return payload
 
 
 def decode_access_token(token: str) -> Optional[Dict[str, Any]]:

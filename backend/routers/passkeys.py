@@ -3,6 +3,9 @@
 - 登録（options / verify）はログイン済みユーザーのみ。1ユーザーにつき複数のパスキーを登録できる。
 - ログイン（options / verify）は discoverable credential（ユーザー名入力不要）で行い、
   成功時はパスワードログインと同じセッション Cookie を発行する。
+- user verification（端末の生体認証/PIN）を必須にしている。パスキーは「端末の所持 + 生体認証/PIN」の
+  二要素になるため、パスキーでのログインには追加の確認コードを求めない。
+- パスキーの追加・削除は直近の本人確認（再認証）を必須にする。再認証にもパスキーを使える（/reauth）。
 - チャレンジはサーバー側（DB）に保存し、短時間で失効・検証時に削除する（使い捨て）。
 """
 
@@ -31,7 +34,7 @@ from webauthn.helpers.structs import (
 )
 
 import db_models
-from auth_utils import create_access_token, generate_csrf_token, set_auth_cookies
+from account_security import AMR_PASSKEY, issue_session
 from config import (
     WEBAUTHN_CHALLENGE_TTL_SECONDS,
     WEBAUTHN_ENABLED,
@@ -51,13 +54,14 @@ from models import (
     UserOut,
 )
 from rate_limiter import get_client_ip, rate_limiter
-from routers.deps import require_csrf_if_cookie, require_current_user
+from routers.deps import require_csrf_if_cookie, require_current_user, require_recent_auth
 from security_logging import log_audit_event
 
 router = APIRouter(prefix="/api/passkeys", tags=["passkeys"])
 
 PURPOSE_REGISTRATION = "registration"
 PURPOSE_AUTHENTICATION = "authentication"
+PURPOSE_REAUTHENTICATION = "reauthentication"
 DEFAULT_PASSKEY_NAME = "パスキー"
 LOGIN_FAILED_DETAIL = "パスキーでログインできませんでした。登録済みのパスキーかご確認ください。"
 _KNOWN_TRANSPORTS = {t.value for t in AuthenticatorTransport}
@@ -174,7 +178,7 @@ def _creation_timeout_ms() -> int:
 def registration_options(
     request: Request,
     _: None = Depends(require_csrf_if_cookie),
-    current_user: db_models.User = Depends(require_current_user),
+    current_user: db_models.User = Depends(require_recent_auth),
     db: Session = Depends(get_db),
 ):
     _require_enabled()
@@ -204,7 +208,7 @@ def registration_options(
         timeout=_creation_timeout_ms(),
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.REQUIRED,
-            user_verification=UserVerificationRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
         ),
         exclude_credentials=exclude,
     )
@@ -237,7 +241,7 @@ def registration_verify(
             expected_challenge=expected_challenge,
             expected_rp_id=WEBAUTHN_RP_ID,
             expected_origin=WEBAUTHN_ORIGINS,
-            require_user_verification=False,
+            require_user_verification=True,
         )
     except (WebAuthnException, ValueError, KeyError, TypeError) as exc:
         log_audit_event(
@@ -318,10 +322,15 @@ def delete_passkey(
     passkey_id: uuid.UUID,
     request: Request,
     _: None = Depends(require_csrf_if_cookie),
-    current_user: db_models.User = Depends(require_current_user),
+    current_user: db_models.User = Depends(require_recent_auth),
     db: Session = Depends(get_db),
 ):
     cred = _get_own_passkey(db, current_user, passkey_id)
+    if not current_user.password_login_enabled and len(current_user.passkeys) <= 1:
+        raise HTTPException(
+            status_code=400,
+            detail="パスワードでのログインを無効にしているため、最後のパスキーは削除できません。先に別のパスキーを追加するか、パスワードを設定してください。",
+        )
     db.delete(cred)
     db.commit()
     log_audit_event(
@@ -332,46 +341,33 @@ def delete_passkey(
 
 
 # ---------------------------------------------------------------------------
-# ログイン（未ログインユーザー）
+# ログイン（未ログインユーザー）・再認証（ログイン済みユーザー）
 # ---------------------------------------------------------------------------
 
 
-@router.post("/login/options", response_model=PasskeyOptionsResponse)
-def authentication_options(request: Request, db: Session = Depends(get_db)):
-    _require_enabled()
-    _enforce_rate_limit(request, "login")
-
-    # allow_credentials を空にして discoverable credential（ユーザー名入力不要・同期パスキー・QR 連携）で認証する
-    options = generate_authentication_options(
-        rp_id=WEBAUTHN_RP_ID,
-        timeout=_creation_timeout_ms(),
-        user_verification=UserVerificationRequirement.PREFERRED,
-    )
-    challenge_id = _store_challenge(db, options.challenge, PURPOSE_AUTHENTICATION, None)
-    return PasskeyOptionsResponse(challenge_id=challenge_id, options=options_to_json_dict(options))
-
-
-@router.post("/login/verify", response_model=AuthResponse)
-def authentication_verify(
+def _verify_assertion(
+    db: Session,
     body: PasskeyAuthenticationVerify,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-):
-    _require_enabled()
-    client_ip = _enforce_rate_limit(request, "login")
+    purpose: str,
+    client_ip: str,
+    expected_user: Optional[db_models.User] = None,
+) -> db_models.User:
+    """署名・Origin・RP ID・UV・サインカウンタ・userHandle を検証し、パスキーの持ち主を返す。"""
+    event = "passkey_login" if purpose == PURPOSE_AUTHENTICATION else "passkey_reauth"
 
     def fail(detail: str, user: Optional[db_models.User] = None) -> HTTPException:
         log_audit_event(
-            "passkey_login", outcome="failure", client_ip=client_ip,
+            event, outcome="failure", client_ip=client_ip,
             user_id=str(user.id) if user else None, username=user.username if user else None, detail=detail,
         )
         return HTTPException(status_code=401, detail=LOGIN_FAILED_DETAIL)
 
-    expected_challenge = _consume_challenge(db, body.challenge_id, PURPOSE_AUTHENTICATION, None)
+    expected_challenge = _consume_challenge(
+        db, body.challenge_id, purpose, expected_user.id if expected_user else None
+    )
     if expected_challenge is None:
-        log_audit_event("passkey_login", outcome="failure", client_ip=client_ip, detail="invalid_challenge")
-        raise HTTPException(status_code=400, detail="ログインの有効期限が切れました。もう一度お試しください。")
+        log_audit_event(event, outcome="failure", client_ip=client_ip, detail="invalid_challenge")
+        raise HTTPException(status_code=400, detail="有効期限が切れました。もう一度お試しください。")
 
     credential_id = body.credential.get("id") or body.credential.get("rawId")
     if not isinstance(credential_id, str) or not credential_id or len(credential_id) > 1024:
@@ -387,6 +383,8 @@ def authentication_verify(
     user = cred.user
     if user is None or not user.is_active:
         raise fail("inactive_user", user)
+    if expected_user is not None and user.id != expected_user.id:
+        raise fail("credential_of_other_user", expected_user)
 
     # userHandle が返る場合は登録時の user.id と一致することを確認する
     response_part = body.credential.get("response")
@@ -406,7 +404,7 @@ def authentication_verify(
             expected_origin=WEBAUTHN_ORIGINS,
             credential_public_key=cred.public_key,
             credential_current_sign_count=int(cred.sign_count or 0),
-            require_user_verification=False,
+            require_user_verification=True,
         )
     except (WebAuthnException, ValueError, KeyError, TypeError) as exc:
         raise fail(type(exc).__name__, user)
@@ -415,16 +413,81 @@ def authentication_verify(
     cred.backed_up = bool(verification.credential_backed_up)
     cred.last_used_at = _utcnow()
     db.commit()
-
-    access_token = create_access_token(
-        user_id=str(user.id),
-        token_version=user.token_version,
-        username=user.username,
-    )
-    set_auth_cookies(response, access_token, generate_csrf_token())
-
     log_audit_event(
-        "passkey_login", outcome="success", client_ip=client_ip,
+        event, outcome="success", client_ip=client_ip,
         user_id=str(user.id), username=user.username, detail=f"credential={cred.id}",
     )
+    return user
+
+
+@router.post("/login/options", response_model=PasskeyOptionsResponse)
+def authentication_options(request: Request, db: Session = Depends(get_db)):
+    _require_enabled()
+    _enforce_rate_limit(request, "login")
+
+    # allow_credentials を空にして discoverable credential（ユーザー名入力不要・同期パスキー・QR 連携）で認証する
+    options = generate_authentication_options(
+        rp_id=WEBAUTHN_RP_ID,
+        timeout=_creation_timeout_ms(),
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    challenge_id = _store_challenge(db, options.challenge, PURPOSE_AUTHENTICATION, None)
+    return PasskeyOptionsResponse(challenge_id=challenge_id, options=options_to_json_dict(options))
+
+
+@router.post("/login/verify", response_model=AuthResponse)
+def authentication_verify(
+    body: PasskeyAuthenticationVerify,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    _require_enabled()
+    client_ip = _enforce_rate_limit(request, "login")
+    user = _verify_assertion(db, body, PURPOSE_AUTHENTICATION, client_ip)
+    issue_session(response, user, AMR_PASSKEY)
     return AuthResponse(message="パスキーでログインしました", user=UserOut.model_validate(user))
+
+
+@router.post("/reauth/options", response_model=PasskeyOptionsResponse)
+def reauthentication_options(
+    request: Request,
+    _: None = Depends(require_csrf_if_cookie),
+    current_user: db_models.User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    """重要操作の前の本人確認用。このユーザーのパスキーだけを候補にする。"""
+    _require_enabled()
+    _enforce_rate_limit(request, "reauth")
+    if not current_user.passkeys:
+        raise HTTPException(status_code=400, detail="登録済みのパスキーがありません。")
+    options = generate_authentication_options(
+        rp_id=WEBAUTHN_RP_ID,
+        timeout=_creation_timeout_ms(),
+        allow_credentials=[
+            PublicKeyCredentialDescriptor(
+                id=base64url_to_bytes(cred.credential_id),
+                transports=[AuthenticatorTransport(t) for t in _parse_transports(cred.transports)] or None,
+            )
+            for cred in current_user.passkeys
+        ],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    challenge_id = _store_challenge(db, options.challenge, PURPOSE_REAUTHENTICATION, current_user.id)
+    return PasskeyOptionsResponse(challenge_id=challenge_id, options=options_to_json_dict(options))
+
+
+@router.post("/reauth/verify", response_model=AuthResponse)
+def reauthentication_verify(
+    body: PasskeyAuthenticationVerify,
+    request: Request,
+    response: Response,
+    _: None = Depends(require_csrf_if_cookie),
+    current_user: db_models.User = Depends(require_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_enabled()
+    client_ip = _enforce_rate_limit(request, "reauth")
+    user = _verify_assertion(db, body, PURPOSE_REAUTHENTICATION, client_ip, expected_user=current_user)
+    issue_session(response, user, AMR_PASSKEY)
+    return AuthResponse(message="本人確認が完了しました", user=UserOut.model_validate(user))

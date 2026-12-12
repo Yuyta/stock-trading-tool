@@ -37,10 +37,12 @@ class SoftAuthenticator:
         origin: str = "http://localhost:5173",
         synced: bool = True,
         transports: Optional[List[str]] = None,
+        user_verified: bool = True,
     ):
         self.rp_id = rp_id
         self.origin = origin
         self.synced = synced
+        self.user_verified = user_verified
         self.transports = transports if transports is not None else ["internal", "hybrid"]
         self.private_key = ec.generate_private_key(ec.SECP256R1())
         self.credential_id = os.urandom(32)
@@ -52,7 +54,7 @@ class SoftAuthenticator:
         return b64url(self.credential_id)
 
     def _flags(self, attested: bool) -> int:
-        flags = FLAG_UP | FLAG_UV
+        flags = FLAG_UP | (FLAG_UV if self.user_verified else 0)
         if self.synced:
             flags |= FLAG_BE | FLAG_BS
         if attested:

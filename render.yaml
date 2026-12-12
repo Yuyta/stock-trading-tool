@@ -22,5 +22,7 @@ services:
         sync: false # パスキー用。フロントエンドのドメイン（例: your-app.vercel.app）。Render のドメインではない
       - key: WEBAUTHN_ORIGINS
         sync: false # パスキー用。フロントエンドの Origin をカンマ区切りで（例: https://your-app.vercel.app）
+      - key: MFA_ENCRYPTION_KEY
+        generateValue: true # 二要素認証（認証アプリ）の秘密鍵の暗号化用。利用開始後は変更しない
       - key: DATABASE_URL
         sync: false # Supabase の接続文字列を手動で設定

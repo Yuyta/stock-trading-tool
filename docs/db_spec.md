@@ -9,13 +9,28 @@ SQLAlchemy（ORM）を通じて各テーブルの操作・管理がなされま�
 erDiagram
     USERS ||--o{ ANALYSIS_HISTORIES : "has"
     USERS ||--o{ WEBAUTHN_CREDENTIALS : "has"
+    USERS ||--o{ RECOVERY_CODES : "has"
   
     USERS {
         uuid id PK "一意識別ID (UUID)"
         string username "ユーザー名 (ユニーク)"
         string hashed_password "ハッシュ化されたパスワード"
         boolean is_active "アカウントの有効状態"
+        boolean password_login_enabled "パスワードでのログイン可否"
+        string totp_secret_enc "認証アプリの秘密鍵 (暗号化)"
+        datetime totp_enabled_at "二要素認証の有効化日時"
+        bigint totp_last_step "最後に使われたTOTPのステップ"
+        string totp_pending_secret_enc "設定中の秘密鍵 (暗号化)"
+        datetime totp_pending_created_at "設定開始日時"
         datetime created_at "作成日時"
+    }
+
+    RECOVERY_CODES {
+        uuid id PK "一意識別ID (UUID)"
+        uuid user_id FK "ユーザーへの参照 (ON DELETE CASCADE)"
+        string code_hash "コードのSHA-256ハッシュ"
+        datetime used_at "使用日時 (未使用はNULL)"
+        datetime created_at "発行日時"
     }
   
     ANALYSIS_HISTORIES {
@@ -50,7 +65,7 @@ erDiagram
     WEBAUTHN_CHALLENGES {
         uuid id PK "チャレンジID"
         string challenge "チャレンジ (base64url)"
-        string purpose "registration / authentication"
+        string purpose "registration / authentication / reauthentication"
         uuid user_id "登録時のユーザーID (ログイン時はNULL)"
         datetime expires_at "有効期限"
         datetime created_at "作成日時"
@@ -71,6 +86,12 @@ erDiagram
 | `username`        | `String`   | `Unique`, `Index` | ログインに使用するユーザー名。         |
 | `hashed_password` | `String`   |                       | bcrypt等でハッシュ化されたパスワード。 |
 | `is_active`       | `Boolean`  | `Default: True`     | アカウントの状態。                     |
+| `password_login_enabled` | `Boolean` | `Default: True` | `False` の場合パスワードではログインできない（パスキー専用）。 |
+| `totp_secret_enc` | `String` | | 認証アプリ（TOTP）の秘密鍵。`MFA_ENCRYPTION_KEY`（未設定時は `JWT_SECRET`）から導出した鍵で Fernet 暗号化。NULL なら二要素認証は無効。 |
+| `totp_enabled_at` | `DateTime` | | 二要素認証を有効にした日時。 |
+| `totp_last_step` | `BigInteger` | | 最後に受け付けた TOTP のステップ番号（同じコードの再利用防止）。 |
+| `totp_pending_secret_enc` | `String` | | 設定途中（コード未確認）の秘密鍵（暗号化、15分有効）。 |
+| `totp_pending_created_at` | `DateTime` | | 設定開始日時。 |
 | `created_at`      | `DateTime` |                       | 登録日時。                             |
 
 ### 2. `analysis_histories` テーブル
@@ -118,10 +139,22 @@ erDiagram
 | :----------- | :--------- | :------------ | :------------------------------------------------ |
 | `id`         | `Uuid`     | `Primary Key` | クライアントに返すチャレンジID。                  |
 | `challenge`  | `String`   |               | ランダムなチャレンジ値（base64url）。             |
-| `purpose`    | `String`   |               | `registration` / `authentication`。               |
+| `purpose`    | `String`   |               | `registration` / `authentication` / `reauthentication`。 |
 | `user_id`    | `Uuid`     | `Index`       | 登録時のユーザーID（ログイン用は NULL）。         |
 | `expires_at` | `DateTime` | `Index`       | 有効期限。                                        |
 | `created_at` | `DateTime` |               | 作成日時。                                        |
+
+### 5. `recovery_codes` テーブル
+
+二要素認証の有効化時・パスワードログインの無効化時に発行するリカバリーコード（1ユーザー10個）。平文は発行時に1回だけ表示し、サーバーにはハッシュのみ保存します。使用済みのコードは `used_at` を記録して再利用を防ぎます。再発行時は古いコードをすべて削除します。
+
+| カラム名     | 型         | 制約                   | 説明                                                   |
+| :----------- | :--------- | :--------------------- | :----------------------------------------------------- |
+| `id`         | `Uuid`     | `Primary Key`          | 一意識別ID。                                           |
+| `user_id`    | `Uuid`     | `Foreign Key`, `Index` | `users.id` への参照。ユーザー削除時に連動して削除。    |
+| `code_hash`  | `String`   |                        | 正規化（大文字・ハイフン除去）したコードの SHA-256。   |
+| `used_at`    | `DateTime` |                        | 使用日時（未使用は NULL）。                            |
+| `created_at` | `DateTime` |                        | 発行日時。                                             |
 
 > **スキーマ管理**: 新規テーブルはサーバー起動時の `Base.metadata.create_all` で自動作成されます（既存テーブルへのカラム追加は `database.ensure_schema_compatibility` で対応）。
 
@@ -146,5 +179,5 @@ erDiagram
 
 本システムでは、ユーザーが退会した際に関連するデータが残らないよう、SQLAlchemy レベルでカスケード削除を設定しています。
 
-- `User` クラスにおいて `histories` / `passkeys` リレーションシップに `cascade="all, delete-orphan"` を設定。
+- `User` クラスにおいて `histories` / `passkeys` / `recovery_codes` リレーションシップに `cascade="all, delete-orphan"` を設定。
 - これにより、`User` オブジェクトを削除すると、紐付いている全ての `AnalysisHistory` レコードもデータベースから自動的に削除されます。

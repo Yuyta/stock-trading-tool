@@ -95,11 +95,11 @@ def test_register_then_login_with_passkey(env):
     assert created["transports"] == ["internal", "hybrid"]
     assert created["last_used_at"] is None
 
-    # 登録オプション: discoverable credential 必須・UV preferred・RP ID は設定値
+    # 登録オプション: discoverable credential 必須・UV 必須・RP ID は設定値
     opts = reg_body["options"]
     assert opts["rp"]["id"] == "localhost"
     assert opts["authenticatorSelection"]["residentKey"] == "required"
-    assert opts["authenticatorSelection"]["userVerification"] == "preferred"
+    assert opts["authenticatorSelection"]["userVerification"] == "required"
     assert opts["user"]["name"] == "alice"
 
     # ログアウトして Cookie を破棄 → パスキーでログイン
@@ -113,7 +113,7 @@ def test_register_then_login_with_passkey(env):
     assert "access_token" not in login_resp.json()
     # ユーザー名入力不要の discoverable ログイン（allowCredentials 空）
     assert login_body["options"].get("allowCredentials", []) == []
-    assert login_body["options"]["userVerification"] == "preferred"
+    assert login_body["options"]["userVerification"] == "required"
 
     # パスワードログインと同じセッション Cookie が発行される
     assert client.cookies.get("access_token")
