@@ -10,7 +10,7 @@ import {
   ExternalLink,
   LogOut,
   UserX,
-  KeyRound,
+  ShieldCheck,
   Eye,
   Briefcase,
   SlidersHorizontal,
@@ -36,7 +36,7 @@ interface HeaderProps {
   onNavigate: (view: AppView) => void;
   onOpenAuth: () => void;
   onOpenSettings: () => void;
-  onOpenPasskeys: () => void;
+  onOpenSecurity: () => void;
   onOpenPreferences: () => void;
   onLogout: () => void;
   onRequestWithdraw: () => void;
@@ -53,7 +53,7 @@ export function Header({
   onNavigate,
   onOpenAuth,
   onOpenSettings,
-  onOpenPasskeys,
+  onOpenSecurity,
   onOpenPreferences,
   onLogout,
   onRequestWithdraw,
@@ -148,12 +148,12 @@ export function Header({
                 type="button"
                 className="menu-item"
                 onClick={() => {
-                  onOpenPasskeys();
+                  onOpenSecurity();
                   onCloseMenu();
                 }}
               >
-                <KeyRound size={18} />
-                <span>パスキー管理</span>
+                <ShieldCheck size={18} />
+                <span>セキュリティ設定</span>
               </button>
             )}
             {user && (

@@ -36,6 +36,19 @@ def ensure_schema_compatibility(target_engine=engine) -> None:
                 conn.execute(
                     text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1")
                 )
+        # アカウント保護（パスワードログイン無効化・二要素認証）用のカラム
+        security_columns = {
+            "password_login_enabled": "BOOLEAN NOT NULL DEFAULT TRUE",
+            "totp_secret_enc": "VARCHAR",
+            "totp_enabled_at": "TIMESTAMP WITH TIME ZONE",
+            "totp_last_step": "BIGINT",
+            "totp_pending_secret_enc": "VARCHAR",
+            "totp_pending_created_at": "TIMESTAMP WITH TIME ZONE",
+        }
+        for column, ddl in security_columns.items():
+            if column not in columns:
+                with target_engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {column} {ddl}"))
     if "analysis_histories" in inspector.get_table_names():
         columns = {col["name"] for col in inspector.get_columns("analysis_histories")}
         for column in ("metrics_json", "note", "tags"):

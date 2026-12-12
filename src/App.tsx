@@ -8,7 +8,9 @@ import { MyScoreBadge } from './components/MyScoreBadge';
 import { SettingsModal } from './SettingsModal';
 import { useAuth } from './AuthContext';
 import { AuthModal } from './AuthModal';
-import { PasskeyModal } from './PasskeyModal';
+import { SecurityModal } from './security/SecurityModal';
+import { ReauthContext, isReauthCancelled } from './hooks/useReauth';
+import { useReauthController } from './hooks/useReauthController';
 import { History } from './History';
 import { Watchlist } from './Watchlist';
 import { Portfolio } from './Portfolio';
@@ -74,8 +76,9 @@ export default function App() {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
-  const [showPasskeys, setShowPasskeys] = useState(false);
+  const [showSecurity, setShowSecurity] = useState(false);
   const { user, logout, setUser } = useAuth();
+  const { runWithReauth, modal: reauthModal } = useReauthController();
   const [view, setView] = useState<AppView>('home');
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [showPreferences, setShowPreferences] = useState(false);
@@ -272,15 +275,19 @@ export default function App() {
   const handleWithdraw = async () => {
     setIsWithdrawing(true);
     try {
-      await apiFetch('/api/user', {
-        method: 'DELETE',
-        requireCsrf: true,
-      });
+      // 退会は取り消せないため、直近に本人確認していない場合は本人確認を求める
+      await runWithReauth(() =>
+        apiFetch('/api/user', {
+          method: 'DELETE',
+          requireCsrf: true,
+        }),
+      );
       await logout();
       setIsMenuOpen(false);
       setShowWithdrawConfirm(false);
       notify('success', '退会処理が完了しました。');
     } catch (e) {
+      if (isReauthCancelled(e)) return;
       notify('error', e instanceof Error ? e.message : '退会処理に失敗しました。');
     } finally {
       setIsWithdrawing(false);
@@ -413,155 +420,158 @@ export default function App() {
   }).format(value);
 
   return (
-    <div className="app-container">
-      {showSettings && (
-        <SettingsModal
+    <ReauthContext.Provider value={runWithReauth}>
+      <div className="app-container">
+        {showSettings && (
+          <SettingsModal
+            settings={settings}
+            onSave={handleSaveSettings}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
+
+        {showAuth && (
+          <AuthModal onClose={() => setShowAuth(false)} onSuccessMessage={(message) => notify('success', message)} />
+        )}
+
+        {showPreferences && user && (
+          <PreferencesModal
+            preferences={preferences}
+            isBusy={isSavingPreferences}
+            onSave={(prefs) => { void savePreferences(prefs); }}
+            onCancel={() => setShowPreferences(false)}
+          />
+        )}
+
+        {showSecurity && user && (
+          <SecurityModal onClose={() => setShowSecurity(false)} onNotify={notify} />
+        )}
+
+        {showWithdrawConfirm && (
+          <ConfirmModal
+            title="退会しますか？"
+            message="退会するとアカウントと保存済みの分析履歴が削除され、この操作は取り消せません。"
+            confirmLabel="退会する"
+            danger
+            isBusy={isWithdrawing}
+            onConfirm={() => { void handleWithdraw(); }}
+            onCancel={() => setShowWithdrawConfirm(false)}
+          />
+        )}
+
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+        <Header
+          backendOnline={backendOnline}
           settings={settings}
-          onSave={handleSaveSettings}
-          onClose={() => setShowSettings(false)}
+          user={user}
+          view={view}
+          isMenuOpen={isMenuOpen}
+          onToggleMenu={() => setIsMenuOpen((open) => !open)}
+          onCloseMenu={() => setIsMenuOpen(false)}
+          onNavigate={setView}
+          onOpenAuth={() => setShowAuth(true)}
+          onOpenSettings={() => setShowSettings(true)}
+          onOpenSecurity={() => setShowSecurity(true)}
+          onOpenPreferences={() => setShowPreferences(true)}
+          onLogout={() => { void logout(); }}
+          onRequestWithdraw={() => setShowWithdrawConfirm(true)}
         />
-      )}
 
-      {showAuth && (
-        <AuthModal onClose={() => setShowAuth(false)} onSuccessMessage={(message) => notify('success', message)} />
-      )}
-
-      {showPreferences && user && (
-        <PreferencesModal
-          preferences={preferences}
-          isBusy={isSavingPreferences}
-          onSave={(prefs) => { void savePreferences(prefs); }}
-          onCancel={() => setShowPreferences(false)}
-        />
-      )}
-
-      {showPasskeys && user && (
-        <PasskeyModal onClose={() => setShowPasskeys(false)} onNotify={notify} />
-      )}
-
-      {showWithdrawConfirm && (
-        <ConfirmModal
-          title="退会しますか？"
-          message="退会するとアカウントと保存済みの分析履歴が削除され、この操作は取り消せません。"
-          confirmLabel="退会する"
-          danger
-          isBusy={isWithdrawing}
-          onConfirm={() => { void handleWithdraw(); }}
-          onCancel={() => setShowWithdrawConfirm(false)}
-        />
-      )}
-
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-
-      <Header
-        backendOnline={backendOnline}
-        settings={settings}
-        user={user}
-        view={view}
-        isMenuOpen={isMenuOpen}
-        onToggleMenu={() => setIsMenuOpen((open) => !open)}
-        onCloseMenu={() => setIsMenuOpen(false)}
-        onNavigate={setView}
-        onOpenAuth={() => setShowAuth(true)}
-        onOpenSettings={() => setShowSettings(true)}
-        onOpenPasskeys={() => setShowPasskeys(true)}
-        onOpenPreferences={() => setShowPreferences(true)}
-        onLogout={() => { void logout(); }}
-        onRequestWithdraw={() => setShowWithdrawConfirm(true)}
-      />
-
-      <main className="main-content">
-        {view === 'history' ? (
-          <History onBack={() => setView('home')} onSelectDetail={showResult} onNotify={notify} />
-        ) : view === 'watchlist' ? (
-          <Watchlist settings={settings} onBack={() => setView('home')} onOpenResult={showResult} onNotify={notify} />
-        ) : view === 'portfolio' ? (
-          <Portfolio onBack={() => setView('home')} onAnalyzeSymbol={analyzeFromList} onNotify={notify} />
-        ) : (
-          <>
-            <div>
-              <SearchSection
-                symbol={symbol}
-                tradeStyle={tradeStyle}
-                timeframe={timeframe}
-                isAnalyzing={isAnalyzing}
-                backendOnline={backendOnline}
-                onChangeSymbol={setSymbol}
-                onChangeStyle={(style) => {
-                  setTradeStyle(style);
-                  setTimeframe(style === 'day' ? '5m' : '1d');
-                }}
-                onChangeTimeframe={setTimeframe}
-                onAnalyze={handleAnalyze}
-              />
-              <PriceChart result={result} />
-            </div>
-
-            {/* Right column: Results */}
-            <div className="card glass-panel result-panel">
-              <div className="card-header" style={{ justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <AlertCircle className="card-icon" />
-                  <span>AI 判定結果</span>
-                </div>
-                {user && result && !isAnalyzing && (
-                  <button type="button" className="button secondary small" onClick={() => { void addToWatchlist(); }}>
-                    <Eye size={15} />
-                    <span>ウォッチリストに追加</span>
-                  </button>
-                )}
+        <main className="main-content">
+          {view === 'history' ? (
+            <History onBack={() => setView('home')} onSelectDetail={showResult} onNotify={notify} />
+          ) : view === 'watchlist' ? (
+            <Watchlist settings={settings} onBack={() => setView('home')} onOpenResult={showResult} onNotify={notify} />
+          ) : view === 'portfolio' ? (
+            <Portfolio onBack={() => setView('home')} onAnalyzeSymbol={analyzeFromList} onNotify={notify} />
+          ) : (
+            <>
+              <div>
+                <SearchSection
+                  symbol={symbol}
+                  tradeStyle={tradeStyle}
+                  timeframe={timeframe}
+                  isAnalyzing={isAnalyzing}
+                  backendOnline={backendOnline}
+                  onChangeSymbol={setSymbol}
+                  onChangeStyle={(style) => {
+                    setTradeStyle(style);
+                    setTimeframe(style === 'day' ? '5m' : '1d');
+                  }}
+                  onChangeTimeframe={setTimeframe}
+                  onAnalyze={handleAnalyze}
+                />
+                <PriceChart result={result} />
               </div>
 
-              {!result && !isAnalyzing && !error && (
-                <div className="empty-state">
-                  <BarChart3 size={48} style={{ opacity: 0.3, marginBottom: '1rem' }} />
-                  <p>銘柄を入力して<br />「自動判定を開始」をクリック</p>
-                </div>
-              )}
-
-              {isAnalyzing && (
-                <div className="empty-state">
-                  <div className="spinner" style={{ marginBottom: '1rem' }} />
-                  <p>三層分析を実行中...</p>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>マクロ → ファンダメンタル → テクニカル</p>
-                </div>
-              )}
-
-              {error && (
-                <div className="alert-box danger">
-                  <AlertCircle size={16} />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {result && !isAnalyzing && (
-                <div className="result-body animate-slide-in">
-                  <SummaryCard result={result} isSharing={isSharing} onShare={() => { void handleShare(); }} />
-
-                  {user && preferences.my_score_enabled && (
-                    <MyScoreBadge result={result} preferences={preferences} onEdit={() => setShowPreferences(true)} />
+              {/* Right column: Results */}
+              <div className="card glass-panel result-panel">
+                <div className="card-header" style={{ justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <AlertCircle className="card-icon" />
+                    <span>AI 判定結果</span>
+                  </div>
+                  {user && result && !isAnalyzing && (
+                    <button type="button" className="button secondary small" onClick={() => { void addToWatchlist(); }}>
+                      <Eye size={15} />
+                      <span>ウォッチリストに追加</span>
+                    </button>
                   )}
-
-                  {comparison && <ComparisonCard comparison={comparison} formatPrice={formatPrice} />}
-
-                  {result.error && (
-                    <div className="alert-box warning">
-                      <AlertCircle size={14} />
-                      <span>{result.error}</span>
-                    </div>
-                  )}
-
-                  <LayerBreakdown result={result} formatPrice={formatPrice} />
                 </div>
-              )}
-            </div>
-          </>
-        )}
-      </main>
-      <footer className="app-disclaimer">
-        本アプリの分析結果は情報提供を目的とした参考情報であり、特定の金融商品の売買を推奨する投資助言ではありません。
-        投資判断はご自身の責任で行ってください。
-      </footer>
-    </div>
+
+                {!result && !isAnalyzing && !error && (
+                  <div className="empty-state">
+                    <BarChart3 size={48} style={{ opacity: 0.3, marginBottom: '1rem' }} />
+                    <p>銘柄を入力して<br />「自動判定を開始」をクリック</p>
+                  </div>
+                )}
+
+                {isAnalyzing && (
+                  <div className="empty-state">
+                    <div className="spinner" style={{ marginBottom: '1rem' }} />
+                    <p>三層分析を実行中...</p>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>マクロ → ファンダメンタル → テクニカル</p>
+                  </div>
+                )}
+
+                {error && (
+                  <div className="alert-box danger">
+                    <AlertCircle size={16} />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                {result && !isAnalyzing && (
+                  <div className="result-body animate-slide-in">
+                    <SummaryCard result={result} isSharing={isSharing} onShare={() => { void handleShare(); }} />
+
+                    {user && preferences.my_score_enabled && (
+                      <MyScoreBadge result={result} preferences={preferences} onEdit={() => setShowPreferences(true)} />
+                    )}
+
+                    {comparison && <ComparisonCard comparison={comparison} formatPrice={formatPrice} />}
+
+                    {result.error && (
+                      <div className="alert-box warning">
+                        <AlertCircle size={14} />
+                        <span>{result.error}</span>
+                      </div>
+                    )}
+
+                    <LayerBreakdown result={result} formatPrice={formatPrice} />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </main>
+        <footer className="app-disclaimer">
+          本アプリの分析結果は情報提供を目的とした参考情報であり、特定の金融商品の売買を推奨する投資助言ではありません。
+          投資判断はご自身の責任で行ってください。
+        </footer>
+        {reauthModal}
+      </div>
+    </ReauthContext.Provider>
   );
 }

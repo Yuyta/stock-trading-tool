@@ -128,3 +128,18 @@ if WEBAUTHN_ENABLED:
         raise RuntimeError(
             f"WEBAUTHN_ORIGINS must be on WEBAUTHN_RP_ID ({WEBAUTHN_RP_ID}) or its subdomains: {', '.join(_mismatched)}"
         )
+
+
+# アカウント保護（再認証・二要素認証）設定
+# パスキーの追加・削除、パスワード変更、二要素認証の設定、退会などの重要操作は
+# 直近この秒数以内に本人確認（ログインまたは再認証）していることを必須にする。
+REAUTH_MAX_AGE_SECONDS = int(os.environ.get("REAUTH_MAX_AGE_SECONDS", "600"))
+# パスワード入力後、二要素認証コードの入力を待つ一時トークンの有効期限
+MFA_LOGIN_TOKEN_TTL_SECONDS = 300
+# 認証アプリ（TOTP）の設定を開始してから有効化するまでの猶予
+TOTP_SETUP_TTL_SECONDS = 900
+# TOTP シークレットの暗号化キー（未設定時は JWT_SECRET から派生）。
+# JWT_SECRET をローテーションしても二要素認証が壊れないよう、本番では個別に設定することを推奨。
+MFA_ENCRYPTION_KEY_MATERIAL = (os.environ.get("MFA_ENCRYPTION_KEY", "").strip() or JWT_SECRET).encode("utf-8")
+MFA_ISSUER_NAME = WEBAUTHN_RP_NAME
+RECOVERY_CODE_COUNT = 10

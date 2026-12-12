@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as SimpleWebAuthn from '@simplewebauthn/browser';
 import * as AuthContext from '../AuthContext';
 import { AuthModal } from '../AuthModal';
-import { PasskeyModal } from '../PasskeyModal';
+import { PasskeySection } from '../security/PasskeySection';
+import { ReauthProvider } from '../security/ReauthProvider';
 import { describePasskeyError, guessDeviceName, isPasskeyCancelled } from '../api/passkeys';
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -166,7 +167,7 @@ describe('AuthModal passkey login', () => {
   });
 });
 
-describe('PasskeyModal', () => {
+describe('PasskeySection', () => {
   const existing = {
     id: 'pk-1',
     name: 'iPhone',
@@ -195,17 +196,21 @@ describe('PasskeyModal', () => {
     ]);
     const onNotify = vi.fn();
 
-    render(<PasskeyModal onClose={vi.fn()} onNotify={onNotify} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection onNotify={onNotify} />
+      </ReauthProvider>,
+    );
 
     expect(await screen.findByText('iPhone')).toBeInTheDocument();
     expect(screen.getByText('同期')).toBeInTheDocument();
-    expect(screen.getByText(/登録済みのパスキー（1件）/)).toBeInTheDocument();
+    expect(screen.getByText(/登録済み（1件）/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('このデバイスにパスキーを追加'), { target: { value: '仕事用PC' } });
+    fireEvent.change(screen.getByLabelText('この端末に追加'), { target: { value: '仕事用PC' } });
     fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
 
     expect(await screen.findByText('仕事用PC')).toBeInTheDocument();
-    expect(screen.getByText(/登録済みのパスキー（2件）/)).toBeInTheDocument();
+    expect(screen.getByText(/登録済み（2件）/)).toBeInTheDocument();
     expect(requestBody('/api/passkeys/register/verify')).toEqual({
       challenge_id: 'reg-1',
       credential: attestation,
@@ -228,7 +233,11 @@ describe('PasskeyModal', () => {
       },
     ]);
 
-    render(<PasskeyModal onClose={vi.fn()} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection />
+      </ReauthProvider>,
+    );
     await screen.findByText('iPhone');
     fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
 
@@ -242,7 +251,11 @@ describe('PasskeyModal', () => {
       { method: 'DELETE', path: '/api/passkeys/pk-1', response: () => jsonResponse({ status: 'success' }) },
     ]);
 
-    render(<PasskeyModal onClose={vi.fn()} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection />
+      </ReauthProvider>,
+    );
     await screen.findByText('iPhone');
 
     fireEvent.click(screen.getByRole('button', { name: 'iPhone の名前を変更' }));
@@ -255,13 +268,17 @@ describe('PasskeyModal', () => {
     const dialog = (await screen.findByText('パスキーを削除しますか？')).closest('.modal-panel') as HTMLElement;
     fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }));
 
-    expect(await screen.findByText('まだパスキーが登録されていません。')).toBeInTheDocument();
+    expect(await screen.findByText('まだありません')).toBeInTheDocument();
   });
 
   it('returns to logged-out state when the session has expired', async () => {
     routeFetch([{ method: 'GET', path: '/api/passkeys', response: () => jsonResponse({ detail: '認証が必要です' }, 401) }]);
 
-    render(<PasskeyModal onClose={vi.fn()} />);
+    render(
+      <ReauthProvider>
+        <PasskeySection />
+      </ReauthProvider>,
+    );
 
     expect(await screen.findByText(/もう一度ログインしてください/)).toBeInTheDocument();
     expect(setUser).toHaveBeenCalledWith(null);

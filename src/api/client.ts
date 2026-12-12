@@ -37,6 +37,11 @@ function formatErrorDetail(detail: unknown, fallback: string): string {
   if (typeof detail === 'string' && detail.trim()) {
     return detail;
   }
+  // { code, message } 形式（再認証が必要な場合など、画面側で分岐したいエラー）
+  if (detail && typeof detail === 'object' && !Array.isArray(detail) && 'message' in detail) {
+    const message = (detail as { message: unknown }).message;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0];
     if (first && typeof first === 'object' && 'msg' in first) {
@@ -50,12 +55,27 @@ function formatErrorDetail(detail: unknown, fallback: string): string {
 /** HTTP ステータスを保持する API エラー（401 などを呼び出し側で判別するため） */
 export class ApiError extends Error {
   readonly status: number;
+  /** サーバーが detail.code で返す機械判別用のコード（例: reauth_required） */
+  readonly code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
+}
+
+function extractErrorCode(detail: unknown): string | undefined {
+  if (detail && typeof detail === 'object' && !Array.isArray(detail) && 'code' in detail) {
+    const code = (detail as { code: unknown }).code;
+    return typeof code === 'string' ? code : undefined;
+  }
+  return undefined;
+}
+
+export function getApiErrorCode(err: unknown): string | undefined {
+  return err instanceof ApiError ? err.code : undefined;
 }
 
 export function isUnauthorized(err: unknown): boolean {
@@ -94,13 +114,15 @@ export async function apiFetch<T = unknown>(
 
   if (!resp.ok) {
     let message = `通信エラー (HTTP ${resp.status})`;
+    let code: string | undefined;
     try {
       const errJson = await resp.json();
       message = formatErrorDetail(errJson?.detail, message);
+      code = extractErrorCode(errJson?.detail);
     } catch {
       // JSONでない場合
     }
-    throw new ApiError(message, resp.status);
+    throw new ApiError(message, resp.status, code);
   }
 
   if (resp.status === 204) {

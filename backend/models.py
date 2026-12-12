@@ -23,17 +23,21 @@ class UserBase(BaseModel):
         return cleaned
 
 
+def _validate_password_strength(v: str) -> str:
+    if len(v.encode("utf-8")) > 72:
+        raise ValueError("パスワードは72バイト以内にしてください")
+    if not re.search(r"[A-Za-z]", v) or not re.search(r"\d", v):
+        raise ValueError("パスワードは英字と数字の両方を1文字以上含める必要があります")
+    return v
+
+
 class UserCreate(UserBase):
     password: str = Field(..., min_length=8, max_length=72)
 
     @field_validator("password")
     @classmethod
     def validate_password(cls, v: str) -> str:
-        if len(v.encode("utf-8")) > 72:
-            raise ValueError("パスワードは72バイト以内にしてください")
-        if not re.search(r"[A-Za-z]", v) or not re.search(r"\d", v):
-            raise ValueError("パスワードは英字と数字の両方を1文字以上含める必要があります")
-        return v
+        return _validate_password_strength(v)
 
 
 class UserLogin(BaseModel):
@@ -107,6 +111,72 @@ class PasskeyRename(BaseModel):
         if not cleaned:
             raise ValueError("パスキー名を入力してください")
         return cleaned
+
+
+class LoginResponse(BaseModel):
+    """パスワードログインの応答。二要素認証が有効な場合は user の代わりに mfa_token を返す。"""
+
+    message: str
+    user: Optional[UserOut] = None
+    mfa_required: bool = False
+    mfa_token: Optional[str] = None
+    token_type: str = "bearer"
+
+
+class MfaLoginRequest(BaseModel):
+    mfa_token: str = Field(..., min_length=1, max_length=2048)
+    code: Optional[str] = Field(default=None, max_length=16)
+    recovery_code: Optional[str] = Field(default=None, max_length=32)
+
+
+class RecoveryLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    recovery_code: str = Field(..., min_length=1, max_length=32)
+
+
+class RecoveryLoginResponse(AuthResponse):
+    recovery_codes_remaining: int
+
+
+class ReauthPasswordRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+    code: Optional[str] = Field(default=None, max_length=16)
+    recovery_code: Optional[str] = Field(default=None, max_length=32)
+
+
+class PasswordSetRequest(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return _validate_password_strength(v)
+
+
+class TotpEnableRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=16)
+
+
+class TotpSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+    qr_svg: str
+
+
+class SecurityStatus(BaseModel):
+    password_login_enabled: bool
+    totp_enabled: bool
+    totp_enabled_at: Optional[datetime] = None
+    passkey_count: int
+    synced_passkey_count: int
+    recovery_codes_remaining: int
+    reauth_expires_at: Optional[datetime] = None
+    last_auth_method: Optional[str] = None
+
+
+class RecoveryCodesResponse(BaseModel):
+    recovery_codes: List[str]
+    status: SecurityStatus
 
 
 class Token(BaseModel):
