@@ -71,7 +71,7 @@ export function SecurityModal({ onClose, onNotify }: SecurityModalProps) {
     try {
       const result = await runWithReauth(() => regenerateRecoveryCodes());
       setStatus(result.status);
-      showCodes(result.recovery_codes, '新しいリカバリーコードを発行しました。以前のコードは使えなくなりました。');
+      showCodes(result.recovery_codes, '新しいコードを発行しました（以前のコードは無効）。');
     } catch (err) {
       if (!isReauthCancelled(err)) setError(err instanceof Error ? err.message : 'リカバリーコードを発行できませんでした');
     } finally {
@@ -137,17 +137,8 @@ export function SecurityModal({ onClose, onNotify }: SecurityModalProps) {
                     </span>
                   </h3>
                   <p className="security-section-desc">
-                    {status.password_login_enabled
-                      ? '認証アプリを使えなくなったときに、パスワードと一緒に入力するとログインできます。'
-                      : 'パスキーを登録した端末をすべて失ったときに、ユーザー名と一緒に入力するとログインできます。'}
-                    各コードは1回だけ使えます。
+                    {status.password_login_enabled ? '認証アプリを使えないとき' : '端末をすべて失ったとき'}のログイン用です。
                   </p>
-                  {status.recovery_codes_remaining <= 3 && (
-                    <div className="alert-box warning">
-                      <AlertCircle size={16} />
-                      <span>残りが少なくなっています。新しいコードを発行してください。</span>
-                    </div>
-                  )}
                   <button type="button" className="button secondary" onClick={handleRegenerate} disabled={regenerating}>
                     {regenerating ? <RefreshCw size={16} className="spin" /> : <FileKey2 size={16} />} 新しいコードを発行
                   </button>

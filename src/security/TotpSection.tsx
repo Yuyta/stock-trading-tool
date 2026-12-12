@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, Smartphone, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Smartphone, RefreshCw } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { isReauthCancelled, useReauth } from '../hooks/useReauth';
 import { SecurityStatus, TotpSetup, disableTotp, enableTotp, startTotpSetup } from '../api/security';
@@ -49,7 +49,7 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
       onStatusChange(result.status);
       onRecoveryCodes(
         result.recovery_codes,
-        '二要素認証を有効にしました。認証アプリを使えなくなったときは、パスワードとこのリカバリーコードでログインできます。',
+        '二要素認証を有効にしました。認証アプリを使えないときは、このコードでログインできます。',
       );
       onNotify?.('success', '二要素認証を有効にしました。他の端末では再ログインが必要です。');
     } catch (err) {
@@ -85,7 +85,7 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
         )}
       </h3>
       <p className="security-section-desc">
-        パスワードでログインするときに、スマホの認証アプリに表示される6桁のコードも求めます。パスキーを使えない端末でパスワードを使う場合の保護に最適です（パスキーでのログインには不要です）。
+        パスワードでのログイン時に、認証アプリの6桁コードも求めます。
       </p>
 
       {error && (
@@ -96,10 +96,7 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
       )}
 
       {!status.password_login_enabled && !status.totp_enabled && (
-        <div className="settings-notice">
-          <ShieldCheck size={18} style={{ color: 'var(--success)' }} />
-          <span>パスワードでのログインを無効にしているため、二要素認証は不要です。</span>
-        </div>
+        <span className="input-hint">パスキー専用のため不要です。</span>
       )}
 
       {status.totp_enabled && (
@@ -123,14 +120,11 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
 
       {setup && (
         <form className="totp-setup" onSubmit={handleEnable}>
-          <ol className="totp-steps">
-            <li>スマホの認証アプリ（Google Authenticator、Microsoft Authenticator、1Password など）で QR コードを読み取ります。</li>
-            <li>アプリに表示された6桁のコードを入力して「有効にする」を押します。</li>
-          </ol>
+          <p className="security-section-desc">認証アプリ（Google Authenticator など）で読み取り、表示された6桁のコードを入力してください。</p>
           <div className="totp-qr-row">
             <img className="totp-qr" src={setup.qr_svg} alt="認証アプリ用の QR コード" width={180} height={180} />
             <div className="totp-secret">
-              <span className="input-hint">QR コードを読み取れない場合は、このキーを手入力してください。</span>
+              <span className="input-hint">読み取れない場合はこのキーを入力</span>
               <code aria-label="セットアップキー">{formatSecret(setup.secret)}</code>
             </div>
           </div>
@@ -169,7 +163,7 @@ export function TotpSection({ status, onStatusChange, onRecoveryCodes, onNotify 
             title="二要素認証を解除しますか？"
             message={
               status.password_login_enabled
-                ? '解除すると、パスワードだけでログインできる状態に戻ります。パスワードが漏れた場合にアカウントを守れなくなります。'
+                ? 'パスワードだけでログインできる状態に戻ります。'
                 : '二要素認証の設定を削除します。'
             }
             confirmLabel="解除する"

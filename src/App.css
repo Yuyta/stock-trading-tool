@@ -2724,8 +2724,8 @@
 .security-overview {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.9rem 1rem;
+  gap: 0.35rem;
+  padding: 0.75rem 1rem;
   border-radius: 10px;
   border: 1px solid var(--border-glass);
   font-size: 0.85rem;
@@ -2761,50 +2761,6 @@
 .security-overview.best .security-overview-head > svg { color: var(--success); }
 .security-overview.strong .security-overview-head > svg { color: var(--accent-primary); }
 .security-overview.weak .security-overview-head > svg { color: var(--warning); }
-
-.security-overview-head > div {
-  display: flex;
-  flex-direction: column;
-}
-
-.security-overview-head strong {
-  color: var(--text-primary);
-  font-size: 0.95rem;
-}
-
-.security-overview-label {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.security-guide {
-  padding-top: 0.6rem;
-  border-top: 1px solid var(--border-glass);
-}
-
-.security-guide-title {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.security-guide dl {
-  margin: 0.35rem 0 0;
-  display: grid;
-  gap: 0.15rem;
-}
-
-.security-guide dt {
-  font-weight: 600;
-  color: var(--text-primary);
-  font-size: 0.8rem;
-  margin-top: 0.3rem;
-}
-
-.security-guide dd {
-  margin: 0;
-  font-size: 0.8rem;
-}
 
 .security-section {
   display: flex;
@@ -2896,14 +2852,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-}
-
-.totp-steps {
-  margin: 0;
-  padding-left: 1.2rem;
-  font-size: 0.8rem;
-  line-height: 1.6;
-  color: var(--text-secondary);
 }
 
 .totp-qr-row {

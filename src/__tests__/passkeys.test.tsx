@@ -204,13 +204,13 @@ describe('PasskeySection', () => {
 
     expect(await screen.findByText('iPhone')).toBeInTheDocument();
     expect(screen.getByText('同期')).toBeInTheDocument();
-    expect(screen.getByText(/登録済みのパスキー（1件）/)).toBeInTheDocument();
+    expect(screen.getByText(/登録済み（1件）/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('このデバイスにパスキーを追加'), { target: { value: '仕事用PC' } });
+    fireEvent.change(screen.getByLabelText('この端末に追加'), { target: { value: '仕事用PC' } });
     fireEvent.click(screen.getByRole('button', { name: /パスキーを追加/ }));
 
     expect(await screen.findByText('仕事用PC')).toBeInTheDocument();
-    expect(screen.getByText(/登録済みのパスキー（2件）/)).toBeInTheDocument();
+    expect(screen.getByText(/登録済み（2件）/)).toBeInTheDocument();
     expect(requestBody('/api/passkeys/register/verify')).toEqual({
       challenge_id: 'reg-1',
       credential: attestation,
@@ -268,7 +268,7 @@ describe('PasskeySection', () => {
     const dialog = (await screen.findByText('パスキーを削除しますか？')).closest('.modal-panel') as HTMLElement;
     fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }));
 
-    expect(await screen.findByText('まだパスキーが登録されていません。')).toBeInTheDocument();
+    expect(await screen.findByText('まだありません')).toBeInTheDocument();
   });
 
   it('returns to logged-out state when the session has expired', async () => {

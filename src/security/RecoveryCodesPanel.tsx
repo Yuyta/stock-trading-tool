@@ -45,7 +45,7 @@ export function RecoveryCodesPanel({ codes, username, reason, onDone }: Recovery
         <span>
           {reason}
           <br />
-          このコードは<strong>今だけ表示</strong>されます。パスワードマネージャーや印刷した紙など、端末とは別の安全な場所に保存してください。
+          <strong>今だけ表示</strong>されます。端末とは別の安全な場所に保存してください（各コード1回限り）。
         </span>
       </div>
 

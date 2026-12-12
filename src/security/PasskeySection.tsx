@@ -169,7 +169,7 @@ export function PasskeySection({ onNotify, onChanged }: PasskeySectionProps) {
         <KeyRound size={16} /> パスキー
       </h3>
       <p className="security-section-desc">
-        端末の指紋・顔認証・PIN でログインする、最も安全な方法です（偽サイトに騙されてもログイン情報が盗まれません）。ログインに使う端末ごとに追加できます。iCloud キーチェーンや Google パスワードマネージャーに保存したパスキーは同期先の端末でも使え、パスキーのない PC からはスマホで QR コードを読み取ってログインできます。
+        指紋・顔認証・PIN でログインする、最も安全な方法です。
       </p>
 
       {error && (
@@ -188,7 +188,7 @@ export function PasskeySection({ onNotify, onChanged }: PasskeySectionProps) {
 
       <div className="input-group">
         <label className="input-label" htmlFor="passkey-new-name">
-          このデバイスにパスキーを追加
+          この端末に追加
         </label>
         {supported ? (
           <div className="passkey-add-row">
@@ -198,7 +198,7 @@ export function PasskeySection({ onNotify, onChanged }: PasskeySectionProps) {
               className="input"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="パスキー名（例: iPhone、仕事用PC）"
+              placeholder="名前（例: iPhone）"
               maxLength={PASSKEY_NAME_MAX}
               autoComplete="off"
               disabled={isRegistering}
@@ -218,22 +218,19 @@ export function PasskeySection({ onNotify, onChanged }: PasskeySectionProps) {
         ) : (
           <div className="alert-box warning">
             <AlertCircle size={16} />
-            <span>このブラウザはパスキーに対応していません。最新のブラウザでお試しください。</span>
+            <span>このブラウザはパスキーに対応していません。</span>
           </div>
         )}
-        <span className="input-hint">
-          どの端末のパスキーか分かる名前を付けておくと、紛失時などに削除しやすくなります。
-        </span>
       </div>
 
       <div className="input-group">
-        <span className="input-label">登録済みのパスキー{!isLoading && `（${passkeys.length}件）`}</span>
+        <span className="input-label">登録済み{!isLoading && `（${passkeys.length}件）`}</span>
         {isLoading ? (
           <div className="passkey-empty">
             <RefreshCw size={16} className="spin" /> 読み込み中...
           </div>
         ) : passkeys.length === 0 ? (
-          <div className="passkey-empty">まだパスキーが登録されていません。</div>
+          <div className="passkey-empty">まだありません</div>
         ) : (
           <ul className="passkey-list">
             {passkeys.map((passkey) => (

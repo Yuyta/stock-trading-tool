@@ -71,7 +71,7 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
       onStatusChange(result.status);
       onRecoveryCodes(
         result.recovery_codes,
-        'パスワードでのログインを無効にしました。パスキーを登録した端末をすべて失った場合は、ユーザー名とこのリカバリーコードでログインできます。',
+        'パスワードでのログインを無効にしました。端末をすべて失ったときは、このコードでログインできます。',
       );
       onNotify?.('success', 'パスワードでのログインを無効にしました。他の端末はログアウトされました。');
     } catch (err) {
@@ -89,9 +89,7 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
         {enabled ? <span className="security-pill on">ログインに使用可</span> : <span className="security-pill off">無効（パスキー専用）</span>}
       </h3>
       <p className="security-section-desc">
-        {enabled
-          ? 'パスキーを使えない端末ではパスワードでログインします。すべての端末でパスキーを使えるなら、パスワードでのログインを無効にすると、パスワードの漏えい・使い回し・偽サイトによる乗っ取りを防げます。'
-          : 'パスワードではログインできません。パスキーを使えない端末を使う必要が出た場合は、新しいパスワードを設定して有効にできます。'}
+        {enabled ? 'パスキーを使えない端末用です。' : 'パスワードではログインできません。必要になったら再設定できます。'}
       </p>
 
       {error && (
@@ -119,7 +117,7 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
               required
               disabled={busy}
             />
-            <span className="input-hint">8文字以上、英字と数字をそれぞれ1文字以上。他のサービスと同じパスワードは使わないでください。</span>
+            <span className="input-hint">8文字以上、英字と数字を含む</span>
           </div>
           <div className="input-group">
             <label className="input-label" htmlFor="security-confirm-password">
@@ -137,7 +135,6 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
               disabled={busy}
             />
           </div>
-          <span className="input-hint">設定すると、この端末以外はすべてログアウトされます。</span>
           <div className="security-actions">
             <button type="button" className="button secondary" onClick={resetForm} disabled={busy}>
               キャンセル
@@ -160,15 +157,12 @@ export function PasswordSection({ status, onStatusChange, onRecoveryCodes, onNot
         </div>
       )}
 
-      {enabled && status.passkey_count === 0 && (
-        <span className="input-hint">パスワードでのログインを無効にするには、先にパスキーを追加してください。</span>
-      )}
 
       {confirmDisable &&
         createPortal(
           <ConfirmModal
             title="パスワードでのログインを無効にしますか？"
-            message={`無効にすると、パスワードではログインできなくなり、パスワードでログイン中の他の端末もログアウトされます。パスキーのない端末では、スマホで QR コードを読み取ってログインしてください。パスワードでしかログインできない端末を使い続ける場合は、無効にせず「二要素認証」を設定してください。続けると、端末をすべて失ったとき用のリカバリーコードを発行します（パスキーでの本人確認が必要です）。`}
+            message="パスキーでしかログインできなくなり、他の端末はログアウトされます。パスワードしか使えない端末がある場合は、代わりに二要素認証を設定してください。"
             confirmLabel="無効にする"
             danger
             isBusy={busy}
