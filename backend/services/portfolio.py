@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
-from services.performance import classify_signal
+from services.performance import classify_signal, exchange_date
+from services.splits import Split, split_factor
 
 
 def currency_of(symbol: str) -> str:
@@ -20,11 +21,21 @@ def value_holding(
     holding: Dict[str, Any],
     close: Optional[tuple[date, float]],
     latest: Optional[Dict[str, Any]],
+    splits: Sequence[Split] = (),
 ) -> Dict[str, Any]:
-    """1ロット分の評価。close は (日付, 終値)、latest は最新の分析（latest_analyses の要素）。"""
-    quantity = float(holding["quantity"])
-    avg_cost = float(holding["avg_cost"])
+    """1ロット分の評価。close は (日付, 終値)、latest は最新の分析（latest_analyses の要素）。
+
+    株数・取得単価を入力した後や、最新の分析より後に株式分割があれば、今の株数基準に換算する。
+    """
+    symbol = holding["symbol"]
+    basis_at = holding.get("basis_at") or holding["created_at"]
+    factor = split_factor(splits, exchange_date(symbol, basis_at)) if splits else 1.0
+    quantity = float(holding["quantity"]) * factor
+    avg_cost = float(holding["avg_cost"]) / factor
     cost_basis = quantity * avg_cost
+    analysis_factor = (
+        split_factor(splits, exchange_date(symbol, latest["created_at"])) if splits and latest else 1.0
+    )
 
     current_price: Optional[float] = None
     price_date: Optional[date] = None
@@ -33,7 +44,7 @@ def value_holding(
         price_date, current_price = close
         price_source = "close"
     elif latest and latest.get("price"):
-        current_price = float(latest["price"])
+        current_price = float(latest["price"]) / analysis_factor
         price_source = "analysis"
 
     market_value = unrealized_pl = unrealized_pl_pct = None
@@ -42,10 +53,10 @@ def value_holding(
         unrealized_pl = market_value - cost_basis
         unrealized_pl_pct = unrealized_pl / cost_basis * 100.0 if cost_basis else None
 
-    stop_base = latest.get("stop_base") if latest else None
+    stop_base = float(latest["stop_base"]) / analysis_factor if latest and latest.get("stop_base") else None
     stop_distance_pct = None
     if stop_base and current_price:
-        stop_distance_pct = (current_price - float(stop_base)) / current_price * 100.0
+        stop_distance_pct = (current_price - stop_base) / current_price * 100.0
 
     alerts: List[str] = []
     if stop_distance_pct is not None and stop_distance_pct <= 0:
@@ -54,8 +65,11 @@ def value_holding(
         alerts.append("最新の分析は「見送り・売り」判定です")
 
     return {
-        **holding,
-        "currency": currency_of(holding["symbol"]),
+        **{k: v for k, v in holding.items() if k != "basis_at"},
+        "quantity": _round(quantity, 6),
+        "avg_cost": _round(avg_cost, 4),
+        "split_factor": factor,
+        "currency": currency_of(symbol),
         "cost_basis": _round(cost_basis),
         "current_price": _round(current_price, 4),
         "price_date": price_date,
@@ -66,7 +80,7 @@ def value_holding(
         "latest_signal": latest.get("signal") if latest else None,
         "latest_trade_style": latest.get("trade_style") if latest else None,
         "latest_analysis_at": latest.get("created_at") if latest else None,
-        "stop_base": _round(float(stop_base), 4) if stop_base else None,
+        "stop_base": _round(stop_base, 4),
         "stop_distance_pct": _round(stop_distance_pct),
         "alerts": alerts,
     }

@@ -19,7 +19,7 @@ const items = [
   { id: 'w2', symbol: 'AAPL', symbol_name: 'Apple', created_at: '2026-12-01T00:00:00Z', latest: [] },
 ];
 
-const settings = { jquantsRefreshToken: '', geminiApiKey: '' };
+const settings = { jquantsApiKey: '', geminiApiKey: '' };
 
 describe('Watchlist', () => {
   beforeEach(() => {

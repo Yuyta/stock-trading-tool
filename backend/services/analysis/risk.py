@@ -1,7 +1,25 @@
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 import pandas as pd
 
 from models import RiskInfo
+from services.analysis.volatility import annual_volatility, expected_ranges, stop_width
+from services.performance import HORIZONS
+
+# 値動きから損切り幅を求められないとき（日足以外・上場直後など）の固定幅
+_FIXED_STOPS = {"swing": 0.07, "long_hold_warning": 0.10, "long_hold_exit": 0.15}
+
+
+def _earnings_warning(fund_data: Optional[Dict[str, Any]], horizon_days: int) -> Optional[str]:
+    """予想レンジの期間内に決算発表の予定があれば、注意書きを返す。"""
+    try:
+        earnings = date.fromisoformat(str((fund_data or {}).get("next_earnings_date")))
+    except ValueError:
+        return None
+    today = datetime.now(timezone.utc).date()
+    if today <= earnings <= today + timedelta(days=round(horizon_days * 7 / 5)):
+        return f"⚠️ 期間内に決算発表の予定があります（{earnings.isoformat()}）。予想レンジを超える値動きに注意してください。"
+    return None
 
 
 def build_risk_info(
@@ -12,9 +30,12 @@ def build_risk_info(
     liquidity_ok: Optional[bool],
     avg_vol: Optional[float],
     ratio: float,
+    timeframe: str = "1d",
+    live_price: Optional[float] = None,
 ) -> RiskInfo:
-    current_price = float(price_df["Close"].iloc[-1])
-    high_60d = float(price_df["Close"].tail(60).max())
+    """price_df は確定した足だけ。live_price（取引時間中の現在値）があれば、各ラインの起点に使う。"""
+    current_price = live_price if live_price is not None else float(price_df["Close"].iloc[-1])
+    high_60d = max(float(price_df["Close"].tail(60).max()), current_price)
     warnings_list: list[str] = []
 
     market_cap = fund_data.get("market_cap") if fund_data else None
@@ -37,7 +58,29 @@ def build_risk_info(
             warnings=warnings_list,
         )
 
+    # 変動率に基づく見積もりは日足で検証したものなので、日足のときだけ使う
+    volatility = annual_volatility(price_df["Close"]) if timeframe == "1d" else None
+    horizons = HORIZONS["long_hold" if trade_style == "long_hold" else "swing"]
+    ranges = expected_ranges(current_price, volatility, horizons) if volatility is not None else []
+    if ranges:
+        earnings_note = _earnings_warning(fund_data, horizons[-1])
+        if earnings_note:
+            warnings_list.append(earnings_note)
+
+    def width(kind: str) -> float:
+        return stop_width(kind, volatility) if volatility is not None else _FIXED_STOPS[kind]
+
+    common: Dict[str, Any] = {
+        "liquidity_ok": liquidity_ok,
+        "avg_daily_volume": safe_avg_vol,
+        "annual_volatility_pct": round(volatility * 100.0, 1) if volatility is not None else None,
+        "expected_ranges": ranges,
+        "stop_is_volatility_based": volatility is not None,
+        "warnings": warnings_list,
+    }
+
     if trade_style == "long_hold":
+        warn, leave = width("long_hold_warning"), width("long_hold_exit")
         dist_from_high = (current_price / high_60d - 1.0) * 100.0 if high_60d > 0 else 0.0
         if dist_from_high < -15.0:
             warnings_list.append(
@@ -50,21 +93,23 @@ def build_risk_info(
             warnings_list.append("✅ 総合評価が高い中での調整局面です。長期目線での分割買い増し候補です。")
 
         return RiskInfo(
-            liquidity_ok=liquidity_ok,
-            avg_daily_volume=safe_avg_vol,
-            trailing_stop_base=round(current_price * 0.90, 2),
-            trailing_stop_base_label="警戒ライン (−10%)",
-            trailing_stop_high=round(current_price * 0.85, 2),
-            trailing_stop_high_label="撤退検討 (−15%)",
-            warnings=warnings_list,
+            **common,
+            trailing_stop_base=round(current_price * (1.0 - warn), 2),
+            trailing_stop_base_label=f"警戒ライン (−{_pct(warn)}%)",
+            trailing_stop_high=round(current_price * (1.0 - leave), 2),
+            trailing_stop_high_label=f"撤退検討 (−{_pct(leave)}%)",
         )
 
+    stop = width("swing")
+    from_high = stop * 10.0 / 7.0  # 高値からのラインは、従来の −7% : −10% の比率を保つ
     return RiskInfo(
-        liquidity_ok=liquidity_ok,
-        avg_daily_volume=safe_avg_vol,
-        trailing_stop_base=round(current_price * 0.93, 2) if not pd.isna(current_price) else None,
-        trailing_stop_base_label="損切り目安 (−7%)",
-        trailing_stop_high=round(high_60d * 0.90, 2) if not pd.isna(high_60d) else None,
-        trailing_stop_high_label="高値から −10%",
-        warnings=warnings_list,
+        **common,
+        trailing_stop_base=round(current_price * (1.0 - stop), 2),
+        trailing_stop_base_label=f"損切り目安 (−{_pct(stop)}%)",
+        trailing_stop_high=round(high_60d * (1.0 - from_high), 2),
+        trailing_stop_high_label=f"高値から −{_pct(from_high)}%",
     )
+
+
+def _pct(width: float) -> str:
+    return f"{width * 100.0:.1f}".removesuffix(".0")

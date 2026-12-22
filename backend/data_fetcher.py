@@ -444,91 +444,123 @@ def _fetch_yfinance_fundamentals(symbol: str) -> Dict[str, Any]:
     return result
 
 
-def _fetch_jquants(symbol: str, refresh_token: str) -> Dict[str, Any]:
-    result: Dict[str, Any] = {}
+_JQUANTS_SUMMARY_URL = "https://api.jquants.com/v2/fins/summary"
+_JQUANTS_MAX_PAGES = 3
+# 通期決算がこの日数より古い場合は、yfinance の直近の値を優先する（無料プランは12週間遅れ）
+_JQUANTS_MAX_REPORT_AGE_DAYS = 460
+
+
+def _latest_annual_reports(records: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    """通期決算短信だけを事業年度ごとに1件（訂正があれば最後の開示）にまとめ、古い順で返す。
+
+    業績予想の修正や四半期決算は、実績の通期値を持たないため対象にしない。
+    """
+    by_year: Dict[str, Dict[str, Any]] = {}
+    ordered = sorted(records, key=lambda r: (str(r.get("DiscDate") or ""), str(r.get("DiscTime") or "")))
+    for record in ordered:
+        if not str(record.get("DocType") or "").startswith("FYFinancialStatements"):
+            continue
+        fy_end = str(record.get("CurFYEn") or "")
+        if fy_end:
+            by_year[fy_end] = record
+    return [by_year[key] for key in sorted(by_year)]
+
+
+def _annual_growth_pct(reports: list[Dict[str, Any]], key: str) -> list[float]:
+    """連続する事業年度どうしの前年比（%）。決算期変更で期間が1年でない年度は比較しない。"""
+    def period(record: Dict[str, Any]) -> Optional[tuple[pd.Timestamp, pd.Timestamp]]:
+        start = pd.to_datetime(record.get("CurFYSt"), errors="coerce")
+        end = pd.to_datetime(record.get("CurFYEn"), errors="coerce")
+        if pd.isna(start) or pd.isna(end) or not 350 <= (end - start).days <= 380:
+            return None
+        return start, end
+
+    growths: list[float] = []
+    for prev, curr in zip(reports, reports[1:]):
+        prev_period, curr_period = period(prev), period(curr)
+        if not prev_period or not curr_period or not 0 <= (curr_period[0] - prev_period[1]).days <= 5:
+            continue
+        before, after = _to_float(prev.get(key)), _to_float(curr.get(key))
+        if before is None or after is None or before == 0:
+            continue
+        growths.append(max(-500.0, min(500.0, (after - before) / abs(before) * 100.0)))
+    return growths
+
+
+def _fetch_jquants(symbol: str, api_key: str) -> Dict[str, Any]:
+    """J-Quants API V2 の決算短信サマリーから、通期実績に基づく営業利益成長率と ROE を求める。
+
+    無料プランのデータは12週間遅れのため、日々変わる PER / PBR はここでは扱わず yfinance の値を使う。
+    戻り値の `_jq_status` は "ok" / "no_data" / "invalid_key" / "rate_limited" / "error"。
+    """
+    if not api_key.isascii():
+        return {"_jq_status": "invalid_key"}
+
+    records: list[Dict[str, Any]] = []
+    params = {"code": symbol.split(".")[0]}
     try:
-        resp = requests.post(
-            "https://api.jquants.com/v1/token/auth_refresh",
-            params={"refreshtoken": refresh_token},
-            timeout=10,
-        )
-        if resp.status_code != 200:
-            return result
-        id_token = resp.json().get("idToken")
-        if not id_token:
-            return result
-
-        headers = {"Authorization": f"Bearer {id_token}"}
-        code = symbol.split(".")[0]
-
-        stmts_resp = requests.get(
-            "https://api.jquants.com/v1/fins/statements",
-            params={"code": code},
-            headers=headers,
-            timeout=15,
-        )
-        if stmts_resp.status_code == 200:
-            stmts = stmts_resp.json().get("statements", [])
-            if stmts:
-                stmts = sorted(
-                    stmts,
-                    key=lambda x: x.get("DisclosedDate") or x.get("DisclosuresSince", ""),
-                    reverse=False,
-                )
-                latest = stmts[-1]
-
-                result["per"] = _to_float(latest.get("PriceEarningsRatio") or latest.get("PER"))
-                result["pbr"] = _to_float(latest.get("PriceBookValueRatio") or latest.get("PBR"))
-
-                roe = _to_float(latest.get("ROE") or latest.get("ReturnOnEquity"))
-                if roe is None:
-                    net_income = _to_float(latest.get("NetIncome") or latest.get("Profit"))
-                    equity = _to_float(latest.get("Equity") or latest.get("NetAssets"))
-                    if net_income is not None and equity and equity != 0:
-                        roe = (net_income / equity) * 100.0
-                result["roe"] = roe
-
-                # 四半期と通期(FY)混在による成長率誤計算を防ぐため、FYレコードを抽出
-                fy_stmts = [
-                    s for s in stmts
-                    if "FY" in str(s.get("TypeOfDocument", "")).upper()
-                    or str(s.get("TypeOfCurrentPeriod", "")).upper() == "FY"
-                ]
-                # FY実績が2期以上そろわない場合、四半期をFYと混ぜて成長率を作らない。
-                target_stmts = fy_stmts if len(fy_stmts) >= 2 else []
-
-                op_key = next(
-                    (k for k in ["OperatingProfit", "OperatingIncome"] if k in target_stmts[-1]),
-                    None,
-                ) if len(target_stmts) >= 2 else None
-                if op_key and len(target_stmts) >= 2:
-                    op_vals = [v for v in (_to_float(s.get(op_key)) for s in target_stmts) if v is not None]
-                    if len(op_vals) >= 2:
-                        growths = []
-                        for i in range(1, len(op_vals)):
-                            if op_vals[i - 1] != 0:
-                                g = (op_vals[i] - op_vals[i - 1]) / abs(op_vals[i - 1]) * 100.0
-                                g = max(-500.0, min(500.0, g))
-                                growths.append(g)
-                        if growths:
-                            result["op_income_growth_avg"] = float(np.mean(growths[-3:]))
+        for _ in range(_JQUANTS_MAX_PAGES):
+            resp = requests.get(_JQUANTS_SUMMARY_URL, params=params, headers={"x-api-key": api_key}, timeout=15,
+                                allow_redirects=False)
+            if resp.status_code in (401, 403):
+                return {"_jq_status": "invalid_key"}
+            if resp.status_code == 429:
+                return {"_jq_status": "rate_limited"}
+            if resp.status_code != 200:
+                logger.warning("J-Quants returned HTTP %s for %s", resp.status_code, symbol)
+                return {"_jq_status": "error"}
+            body = resp.json()
+            records.extend(r for r in body.get("data") or [] if isinstance(r, dict))
+            next_page = body.get("pagination_key")
+            if not next_page:
+                break
+            params = {**params, "pagination_key": next_page}
     except Exception as exc:
         logger.error("Error in _fetch_jquants for %s: %s", symbol, type(exc).__name__)
+        return {"_jq_status": "error"}
 
+    result: Dict[str, Any] = {}
+    reports = _latest_annual_reports(records)
+    if reports:
+        latest = reports[-1]
+        eps, bps = _to_float(latest.get("EPS")), _to_float(latest.get("BPS"))
+        if eps is not None and bps is not None and bps > 0:
+            result["roe"] = eps / bps * 100.0
+        else:
+            profit, equity = _to_float(latest.get("NP")), _to_float(latest.get("Eq"))
+            if profit is not None and equity is not None and equity > 0:
+                result["roe"] = profit / equity * 100.0
+        growths = _annual_growth_pct(reports, "OP")
+        if growths:
+            result["op_income_growth_avg"] = float(np.mean(growths[-3:]))
+            result["_jq_growth_years"] = len(growths[-3:])
+        if result:
+            result["_jq_fy_end"] = str(latest.get("CurFYEn"))
+    result["_jq_status"] = "ok" if result else "no_data"
     return result
 
 
-def fetch_fundamentals(symbol: str, jquants_refresh_token: Optional[str] = None) -> Dict[str, Any]:
+def _merge_jquants(yf_data: Dict[str, Any], jq_data: Dict[str, Any]) -> Dict[str, Any]:
+    """J-Quants の値で yfinance の値を上書きする。古い決算や1年分だけの成長率では上書きせず、欠損の補完にだけ使う。
+
+    `_jq_used` は、J-Quants の値を1つでも採用したかどうか。
+    """
+    merged = {**yf_data, "_jq_status": jq_data.get("_jq_status"), "_jq_fy_end": jq_data.get("_jq_fy_end")}
+    fy_end = pd.to_datetime(jq_data.get("_jq_fy_end"), errors="coerce")
+    is_fresh = not pd.isna(fy_end) and (pd.Timestamp.now() - fy_end).days <= _JQUANTS_MAX_REPORT_AGE_DAYS
+    prefer = {"roe": is_fresh, "op_income_growth_avg": is_fresh and jq_data.get("_jq_growth_years", 0) >= 2}
+    used = False
+    for key, preferred in prefer.items():
+        if jq_data.get(key) is not None and (preferred or merged.get(key) is None):
+            merged[key] = jq_data[key]
+            used = True
+    merged["_jq_used"] = used
+    return merged
+
+
+def fetch_fundamentals(symbol: str, jquants_api_key: Optional[str] = None) -> Dict[str, Any]:
     yf_data = _fetch_yfinance_fundamentals(symbol)
 
-    if is_jp_stock(symbol) and jquants_refresh_token:
-        jq_data = _fetch_jquants(symbol, jquants_refresh_token)
-
-        for key in ["per", "pbr", "roe", "op_income_growth_avg"]:
-            if jq_data.get(key) is not None:
-                yf_data[key] = jq_data[key]
-
-        if any(jq_data.get(k) is not None for k in ["per", "pbr", "roe", "op_income_growth_avg"]):
-            yf_data["_jq_success"] = True
-
+    if is_jp_stock(symbol) and jquants_api_key:
+        return _merge_jquants(yf_data, _fetch_jquants(symbol, jquants_api_key))
     return yf_data

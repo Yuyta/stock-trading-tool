@@ -40,7 +40,7 @@ src/
 
 - JWT は `localStorage` に保存せず、`HttpOnly` Cookie で保持します。
 - 状態変更 API は `api/client.ts` を通し、CSRF Cookie と `X-CSRF-Token` を送信します。
-- Gemini API キーと J-Quants トークンは既定で `sessionStorage` に保存します。ユーザーが永続保存を選んだ場合だけ `localStorage` を使います。
+- Gemini と J-Quants の API キーは既定で `sessionStorage` に保存します。ユーザーが永続保存を選んだ場合だけ `localStorage` を使います。
 - 外部APIキーは分析リクエストの HTTPS 本文でバックエンドに渡し、バックエンドでは永続保存しません。
 
 ## 型定義とテスト

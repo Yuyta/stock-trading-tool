@@ -76,4 +76,26 @@ describe('Portfolio', () => {
       expect(JSON.parse(String(post?.[1]?.body))).toEqual({ symbol: 'AAPL', quantity: 10, avg_cost: 150.5, acquired_on: null, note: null });
     });
   });
+
+  it('shows split-adjusted shares and keeps them when only the note is edited', async () => {
+    const split = { ...portfolio.holdings[0], quantity: 500, avg_cost: 400, split_factor: 5 };
+    mockFetch.mockImplementation(async () => jsonResponse({ ...portfolio, holdings: [split] }));
+    render(<Portfolio onBack={vi.fn()} onAnalyzeSymbol={vi.fn()} />);
+    expect(await screen.findByText('株式分割を反映済み')).toBeInTheDocument();
+
+    const patchBody = () => {
+      const calls = mockFetch.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+      return JSON.parse(String(calls[calls.length - 1]?.[1]?.body ?? '{}'));
+    };
+    fireEvent.click(screen.getByLabelText('7203.T を編集'));
+    fireEvent.change(screen.getByLabelText('メモ（任意）'), { target: { value: '長期' } });
+    fireEvent.click(screen.getByText('保存する'));
+    await waitFor(() => expect(patchBody()).toEqual({ acquired_on: null, note: '長期' }));
+
+    await waitFor(() => expect(screen.queryByText('保存する')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByLabelText('7203.T を編集'));
+    fireEvent.change(screen.getByLabelText('株数'), { target: { value: '600' } });
+    fireEvent.click(screen.getByText('保存する'));
+    await waitFor(() => expect(patchBody()).toEqual({ quantity: 600, avg_cost: 400, acquired_on: null, note: null }));
+  });
 });

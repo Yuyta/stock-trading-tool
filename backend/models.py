@@ -192,7 +192,7 @@ class AnalyzeRequest(BaseModel):
     symbol: str = Field(..., min_length=1, max_length=15)
     timeframe: Literal["1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h", "1d", "1wk", "1mo"] = "1d"
     trade_style: Literal["long_hold", "swing", "day"] = "swing"
-    jquants_refresh_token: Optional[str] = Field(default=None, max_length=512)
+    jquants_api_key: Optional[str] = Field(default=None, max_length=512)
     gemini_api_key: Optional[str] = Field(default=None, max_length=512)
     is_jp_stock: bool = False
 
@@ -204,7 +204,7 @@ class AnalyzeRequest(BaseModel):
             raise ValueError("銘柄コードの形式が不正です（半角英数字および . - ^ = のみ15文字以内）")
         return cleaned
 
-    @field_validator("jquants_refresh_token", "gemini_api_key")
+    @field_validator("jquants_api_key", "gemini_api_key")
     @classmethod
     def clean_secret_input(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
@@ -318,6 +318,22 @@ class IncomeResult(BaseModel):
     reasons: List[str] = []
 
 
+class ExpectedRange(BaseModel):
+    """直近の変動率から見積もった、horizon_days 営業日後の株価の予想レンジ（方向は予想しない）。"""
+
+    horizon_days: int
+    low: float
+    high: float
+    low_pct: float
+    high_pct: float
+    confidence_pct: int = 80
+
+
+class SplitEvent(BaseModel):
+    date: date
+    ratio: float  # 1株→5株の分割は 5.0
+
+
 class RiskInfo(BaseModel):
     liquidity_ok: Optional[bool] = None
     avg_daily_volume: Optional[float] = None
@@ -325,6 +341,10 @@ class RiskInfo(BaseModel):
     trailing_stop_base_label: str = "損切り目安(−7%)"
     trailing_stop_high: Optional[float] = None
     trailing_stop_high_label: str = "高値から−10%"
+    # 日足のスイング・長期だけ算出する。データ不足のときは固定幅の損切り目安になる
+    annual_volatility_pct: Optional[float] = None
+    expected_ranges: List[ExpectedRange] = []
+    stop_is_volatility_based: bool = False
     warnings: List[str] = []
 
 
@@ -387,6 +407,10 @@ class AnalysisResult(BaseModel):
     sector_flow_match: Optional[bool] = None
     reliability_rating: str = "normal"
     prev_signal: Optional[str] = None
+    # 取引時間中は、表示する株価は現在値、判定は basis_date までの確定した足に基づく
+    price_is_live: bool = False
+    basis_date: Optional[str] = None
+    splits: List[SplitEvent] = []  # 取得した株価の期間内にあった株式分割
 
 
 class SearchResult(BaseModel):
@@ -524,6 +548,7 @@ class HistoryComparison(BaseModel):
     previous_price: Optional[float] = None
     current_price: Optional[float] = None
     price_change_pct: Optional[float] = None
+    split_adjusted: bool = False  # previous_price を株式分割後の基準に換算したか
     previous_rsi: Optional[float] = None
     current_rsi: Optional[float] = None
     layers: List[LayerDelta] = []
@@ -558,11 +583,26 @@ class HistoryTimelinePoint(BaseModel):
 class PerformanceStats(BaseModel):
     horizon: int
     evaluated: int
+    independent: int = 0  # 同じ銘柄で評価期間が重なる分析を1件と数えた件数
     win_rate: Optional[float] = None
     avg_return: Optional[float] = None
     median_return: Optional[float] = None
     best: Optional[float] = None
     worst: Optional[float] = None
+    avg_excess: Optional[float] = None      # 市場平均（TOPIX 連動 ETF / SPY）との差の平均
+    win_ci_low: Optional[float] = None      # 勝率の99%信頼区間
+    win_ci_high: Optional[float] = None
+    baseline_rate: Optional[float] = None   # 判定に関係なく、分析した全銘柄で同じ「当たり」になった割合
+    verdict: Optional[str] = None           # "insufficient" | "similar" | "better" | "worse"
+
+
+class RangeAccuracy(BaseModel):
+    """分析時に表示した予想レンジに、実際の終値が収まった割合。"""
+
+    horizon: int
+    evaluated: int
+    hit_rate: Optional[float] = None
+    target: int = 80
 
 
 class PerformanceGroup(BaseModel):
@@ -575,6 +615,7 @@ class PerformanceGroup(BaseModel):
 class PerformanceReturn(BaseModel):
     horizon: int
     return_pct: Optional[float] = None
+    excess_pct: Optional[float] = None
 
 
 class PerformanceItem(BaseModel):
@@ -603,6 +644,8 @@ class PerformanceResponse(BaseModel):
     symbol_count: int
     truncated: bool
     missing_symbols: List[str] = []
+    overall: List[PerformanceStats] = []  # 判定を問わない全体（比較の基準）
+    range_accuracy: List[RangeAccuracy] = []
     groups: List[PerformanceGroup]
     items: List[PerformanceItem]
     my_score: Optional[MyScorePerformance] = None
@@ -699,6 +742,7 @@ class HoldingOut(BaseModel):
     cost_basis: float
     current_price: Optional[float] = None
     price_date: Optional[date] = None
+    split_factor: float = 1.0  # 登録後の株式分割で換算した倍率（株数・取得単価は換算後の値）
     price_source: Optional[str] = None  # "close"（直近終値）| "analysis"（最新分析時の株価）
     market_value: Optional[float] = None
     unrealized_pl: Optional[float] = None

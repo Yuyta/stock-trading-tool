@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Target } from 'lucide-react';
-import { PerformanceResponse, PerformanceStats, TradeStyle } from '../types';
+import { PerformanceResponse, PerformanceStats, PerformanceVerdict, TradeStyle } from '../types';
 import { apiFetch } from '../api/client';
 import { getSignalMeta, STYLE_INFO } from '../constants/glossary';
 
@@ -17,6 +17,13 @@ const WIN_RULE_TEXT: Record<string, string> = {
   avoid: '下落で当たり（見送り正解）',
 };
 
+const VERDICTS: Record<PerformanceVerdict, { label: string; className: string }> = {
+  insufficient: { label: '件数不足', className: 'muted' },
+  similar: { label: '全体と差なし', className: 'muted' },
+  better: { label: '全体より高い', className: 'up' },
+  worse: { label: '全体より低い', className: 'down' },
+};
+
 function formatPct(value: number | null | undefined, signed = true): string {
   if (value == null) return '—';
   const sign = signed && value > 0 ? '+' : '';
@@ -28,15 +35,50 @@ function returnTone(value: number | null | undefined): string {
   return value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
 }
 
+/** 判定を問わない全体の成績（各グループの勝率を見比べる基準） */
+function OverallCell({ stats }: { stats: PerformanceStats }) {
+  if (stats.evaluated === 0) {
+    return <td className="perf-cell muted">評価待ち</td>;
+  }
+  return (
+    <td className="perf-cell">
+      <div className="perf-win">上昇 {stats.win_rate}%</div>
+      <div className={`perf-avg ${returnTone(stats.avg_return)}`}>平均 {formatPct(stats.avg_return)}</div>
+      <div className="perf-sub">
+        n={stats.evaluated}{stats.avg_excess != null && `・市場平均との差 ${formatPct(stats.avg_excess)}`}
+      </div>
+    </td>
+  );
+}
+
 function StatsCell({ stats }: { stats: PerformanceStats }) {
   if (stats.evaluated === 0) {
     return <td className="perf-cell muted">評価待ち</td>;
   }
   return (
     <td className="perf-cell">
-      {stats.win_rate != null && <div className="perf-win">勝率 {stats.win_rate}%</div>}
+      {stats.win_rate != null && (
+        <div className="perf-win-row">
+          <span className="perf-win">勝率 {stats.win_rate}%</span>
+          {stats.verdict && (
+            <span className={`perf-verdict ${VERDICTS[stats.verdict].className}`}>{VERDICTS[stats.verdict].label}</span>
+          )}
+        </div>
+      )}
+      {stats.baseline_rate != null && (
+        <div className="perf-sub">
+          全体 {stats.baseline_rate}%
+          {stats.win_ci_low != null && stats.win_ci_high != null &&
+            `・誤差の範囲 ${stats.win_ci_low.toFixed(0)}〜${stats.win_ci_high.toFixed(0)}%`}
+        </div>
+      )}
       <div className={`perf-avg ${returnTone(stats.avg_return)}`}>平均 {formatPct(stats.avg_return)}</div>
-      <div className="perf-sub">n={stats.evaluated}・中央値 {formatPct(stats.median_return)}</div>
+      {stats.avg_excess != null && <div className="perf-sub">市場平均との差 {formatPct(stats.avg_excess)}</div>}
+      <div className="perf-sub">
+        n={stats.evaluated}
+        {stats.independent != null && stats.independent < stats.evaluated && `（重複を除くと${stats.independent}）`}
+        ・中央値 {formatPct(stats.median_return)}
+      </div>
     </td>
   );
 }
@@ -68,6 +110,7 @@ export function PerformancePanel({ onOpenDetail }: PerformancePanelProps) {
   }, [style]);
 
   const groups = data?.groups.filter((g) => g.count > 0) ?? [];
+  const rangeAccuracy = data?.range_accuracy?.filter((r) => r.evaluated > 0) ?? [];
 
   return (
     <section className="performance-panel" aria-label="シグナルの答え合わせ">
@@ -119,6 +162,15 @@ export function PerformancePanel({ onOpenDetail }: PerformancePanelProps) {
                 </tr>
               </thead>
               <tbody>
+                {data.overall && (
+                  <tr className="perf-row-overall">
+                    <th scope="row">
+                      <div>分析した全銘柄</div>
+                      <div className="perf-sub">{data.analyzed_count}件・比較の基準</div>
+                    </th>
+                    {data.overall.map((s) => <OverallCell key={s.horizon} stats={s} />)}
+                  </tr>
+                )}
                 {data.my_score && (
                   <tr className="perf-row-myscore">
                     <th scope="row">
@@ -140,6 +192,15 @@ export function PerformancePanel({ onOpenDetail }: PerformancePanelProps) {
               </tbody>
             </table>
           </div>
+
+          {rangeAccuracy.length > 0 && (
+            <p className="perf-range">
+              <strong>予想レンジの的中率</strong>
+              {rangeAccuracy.map((r) => (
+                <span key={r.horizon}>{r.horizon}営業日後 {r.hit_rate}%（{r.evaluated}件・目標{r.target}%）</span>
+              ))}
+            </p>
+          )}
 
           <h3 className="perf-section-title">最近の分析とその後の値動き</h3>
           <ul className="perf-items">
@@ -170,6 +231,15 @@ export function PerformancePanel({ onOpenDetail }: PerformancePanelProps) {
 
           <ul className="perf-notes">
             <li>基準価格は分析時の株価、比較は各営業日後の終値です（配当は含みません）。同じ銘柄を同じ日に複数回分析した場合は最新の1件だけを数えます。</li>
+            {data.overall && (
+              <>
+                <li>
+                  勝率は「分析した全銘柄」と比べて見てください。相場全体が上がった時期は、どの判定でも勝率が高くなります。
+                  期間が重ならない分析が30件未満のときは「件数不足」と表示します。
+                </li>
+                <li>市場平均との差は、日本株はTOPIX、米国株はS&P500に連動するETFと同じ期間で比べた値です。</li>
+              </>
+            )}
             {data.truncated && <li>銘柄数が多いため、最近分析した{data.symbol_count}銘柄に絞って集計しています。</li>}
             {data.missing_symbols.length > 0 && (
               <li>株価を取得できなかった銘柄: {data.missing_symbols.join(', ')}</li>

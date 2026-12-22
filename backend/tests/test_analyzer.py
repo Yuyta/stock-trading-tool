@@ -192,21 +192,19 @@ def test_jquants_prefers_fy_statements_over_quarterly():
     from unittest.mock import MagicMock
     from data_fetcher import _fetch_jquants
 
-    token_resp = MagicMock(status_code=200)
-    token_resp.json.return_value = {"idToken": "dummy-id-token"}
-
-    stmts_resp = MagicMock(status_code=200)
-    stmts_resp.json.return_value = {
-        "statements": [
-            {"DisclosedDate": "2024-05-10", "TypeOfDocument": "FYFinancialStatements_Consolidated_JP", "OperatingProfit": "100"},
-            {"DisclosedDate": "2024-08-10", "TypeOfDocument": "1QFinancialStatements_Consolidated_JP", "OperatingProfit": "25"},
-            {"DisclosedDate": "2025-05-10", "TypeOfDocument": "FYFinancialStatements_Consolidated_JP", "OperatingProfit": "120"},
+    fy24 = {"CurFYSt": "2023-04-01", "CurFYEn": "2024-03-31"}
+    fy25 = {"CurFYSt": "2024-04-01", "CurFYEn": "2025-03-31"}
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {
+        "data": [
+            {"DiscDate": "2024-05-10", "DocType": "FYFinancialStatements_Consolidated_JP", "OP": "100", **fy24},
+            {"DiscDate": "2024-08-10", "DocType": "1QFinancialStatements_Consolidated_JP", "OP": "25", **fy25},
+            {"DiscDate": "2025-05-10", "DocType": "FYFinancialStatements_Consolidated_JP", "OP": "120", **fy25},
         ]
     }
 
-    with patch("data_fetcher.requests.post", return_value=token_resp), \
-         patch("data_fetcher.requests.get", return_value=stmts_resp):
-        res = _fetch_jquants("7203.T", "dummy-refresh")
+    with patch("data_fetcher.requests.get", return_value=resp):
+        res = _fetch_jquants("7203.T", "dummy-key")
         # FY(100 -> 120) の +20% のみが算出され、1Q(25) の混在で異常値にならないこと
         assert res["op_income_growth_avg"] == 20.0
 

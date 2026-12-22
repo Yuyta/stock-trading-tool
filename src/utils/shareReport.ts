@@ -77,6 +77,7 @@ export function buildShareSummaryText(result: AnalysisResult): string {
   if (risk) {
     summaryText +=
       `■ リスク管理\n` +
+      `${(risk.expected_ranges ?? []).map((r) => `・予想レンジ (${r.horizon_days}営業日後・約${r.confidence_pct}%の確率): ${r.low.toLocaleString()}〜${r.high.toLocaleString()}\n`).join('')}` +
       `${risk.trailing_stop_base ? `・${risk.trailing_stop_base_label}: ${risk.trailing_stop_base.toLocaleString()}\n` : ''}` +
       `${risk.trailing_stop_high ? `・${risk.trailing_stop_high_label}: ${risk.trailing_stop_high.toLocaleString()}\n` : ''}\n`;
   }

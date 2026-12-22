@@ -71,6 +71,8 @@ backend/
   * `/api/history/timeline` (GET): 銘柄ごとのスコア・株価・RSI の推移（古い順。`symbol` 必須、`trade_style` で絞り込み可能）。
   * `/api/history/{history_id}` (GET): 履歴1件の詳細（`result_json`）と、その時点の前回分析との差分（`comparison`）。
   * `/api/history/{history_id}` (DELETE): 特定の履歴の削除。
+  * `/api/insights/performance` (GET): シグナルの答え合わせ。全体の上昇率（`overall`）、市場平均との差（`avg_excess`）、勝率の信頼区間と評価（`win_ci_low/high`・`verdict`）、予想レンジの的中率（`range_accuracy`）を返す。
+  * 比較・推移・答え合わせ・保有銘柄は、株式分割の前後で株価の基準をそろえて返す（`services/splits.py`）。
 
 ### 2. `db_models.py` / `database.py`
 **役割：データベース層**
@@ -97,7 +99,7 @@ backend/
 ### 5. `data_fetcher.py`
 **役割：データ収集**
 * `yfinance`: 株価履歴、ニュース、基本財務データの取得。
-* `J-Quants API`: 日本株の高度な財務データの取得（APIキー設定時）。
+* `J-Quants API` (V2): 日本株の通期決算の取得（APIキー設定時。`x-api-key` ヘッダーで `/v2/fins/summary` を呼ぶ）。取得の成否は `_jq_status` に入れ、使えなかった理由を分析結果に表示します。
 
 ### 6. `models.py`
 **役割：データスキーマ定義**

@@ -22,6 +22,8 @@ global.fetch = mockFetch;
 describe('App Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
     mockUseAuth.mockReturnValue({
       user: null,
       isLoading: false,
@@ -79,6 +81,19 @@ describe('App Component', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Buy')).toBeInTheDocument();
+    });
+  });
+
+  it('drops the retired J-Quants token but keeps the other saved keys', async () => {
+    localStorage.setItem('stock_analyzer_settings', JSON.stringify({
+      jquantsRefreshToken: 'old-token', geminiApiKey: 'gemini-key', persistInLocalStorage: true,
+    }));
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('Gemini')).toBeInTheDocument();
+    });
+    expect(JSON.parse(localStorage.getItem('stock_analyzer_settings') ?? '{}')).toEqual({
+      jquantsApiKey: '', geminiApiKey: 'gemini-key', persistInLocalStorage: true,
     });
   });
 });

@@ -12,8 +12,10 @@ from models import (
     FundamentalResult,
     IncomeResult,
     MacroResult,
+    SplitEvent,
 )
 from services.analysis.accumulation import analyze_accumulation
+from services.analysis.bars import split_live_bar
 from services.analysis.fundamental import (
     fundamental_unavailable,
     fundamental_unavailable_day,
@@ -25,8 +27,20 @@ from services.analysis.qualitative import score_qualitative
 from services.analysis.risk import build_risk_info
 from services.analysis.technical import analyze_technical
 from services.analysis.utils import clamp, classify_fx_sensitivity, sector_matches
+from services.splits import splits_from_series
 
 logger = logging.getLogger(__name__)
+
+_INTRADAY = {"1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h"}
+
+# J-Quants を使えなかった理由（キーは設定されているのに反映されない状態を、利用者が気付けるようにする）
+_JQUANTS_NOTICES = {
+    "invalid_key": "⚠️ J-QuantsのAPIキーが無効です。V1のリフレッシュトークンは2026年6月に廃止されたため、V2のAPIキーを設定してください（今回はYahoo Financeの値を使用）",
+    "rate_limited": "⚠️ J-Quantsの利用回数の上限に達しました。2分ほど待ってから再分析してください（今回はYahoo Financeの値を使用）",
+    "error": "⚠️ J-Quantsに接続できませんでした（今回はYahoo Financeの値を使用）",
+    "no_data": "・ J-Quantsにこの銘柄の通期決算がないため、Yahoo Financeの値を使用しています",
+    "ok": "・ J-Quantsの通期決算が古いか期間が足りないため、Yahoo Financeの値を優先しています",
+}
 
 
 def _build_chart_data(price_df: pd.DataFrame, timeframe: str) -> List[ChartDataPoint]:
@@ -56,7 +70,7 @@ def _build_chart_data(price_df: pd.DataFrame, timeframe: str) -> List[ChartDataP
         "lower": sma20 - (std20 * 2.0),
     })
 
-    intraday = timeframe in {"1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h"}
+    intraday = timeframe in _INTRADAY
     for idx, row in df_all.tail(100).iterrows():
         time_str = idx.strftime("%m-%d %H:%M") if intraday else idx.strftime("%m-%d")
         chart_data.append(
@@ -147,6 +161,12 @@ def _build_summary_points(
     points.append(f"強み: {strengths[0] if strengths else '取得できた指標をもとに各レイヤーを評価しました。'}")
     points.append(f"注意点: {cautions[0] if cautions else '指標は将来の株価や配当を保証しません。'}")
 
+    if risk and risk.expected_ranges:
+        r = risk.expected_ranges[-1]
+        points.append(
+            f"予想レンジ: {r.horizon_days}営業日後は {_price_text(r.low)}〜{_price_text(r.high)}"
+            f"（{r.low_pct:+.1f}%〜{r.high_pct:+.1f}%）に約{r.confidence_pct}%の確率で収まる見込み"
+        )
     if risk and risk.trailing_stop_base is not None:
         points.append(f"リスク管理目安: {risk.trailing_stop_base_label} = {risk.trailing_stop_base:,.2f}")
     else:
@@ -155,24 +175,31 @@ def _build_summary_points(
     return points
 
 
+def _price_text(value: float) -> str:
+    return f"{value:,.0f}" if value >= 1000 else f"{value:,.2f}"
+
+
+def _analysis_mode(trade_style: str, has_gemini: bool, has_jquants: bool, jp_stock: bool) -> str:
+    if trade_style == "day":
+        return "デイトレモード"
+    if has_gemini and (has_jquants or not jp_stock):
+        return "フルモード"
+    if has_gemini or has_jquants:
+        return "標準モード"
+    return "基本モード"
+
+
 def analyze(request: AnalyzeRequest) -> AnalysisResult:
     symbol = request.symbol.strip().upper()
     logger.info("Analyzing %s (Style: %s, Timeframe: %s)", symbol, request.trade_style, request.timeframe)
-    has_jquants = bool(request.jquants_refresh_token)
+    has_jquants = bool(request.jquants_api_key)
     has_gemini = bool(request.gemini_api_key)
     jp_stock = is_jp_stock(symbol)
     if jp_stock:
         # "7203" / "7203.JP" → "7203.T" に統一（フロントの通貨判定・履歴の表記ゆれ防止）
         symbol = normalize_jp_symbol(symbol)
 
-    if request.trade_style == "day":
-        analysis_mode = "デイトレモード"
-    elif has_gemini and (has_jquants or not jp_stock):
-        analysis_mode = "フルモード"
-    elif has_gemini or has_jquants:
-        analysis_mode = "標準モード"
-    else:
-        analysis_mode = "基本モード"
+    analysis_mode = _analysis_mode(request.trade_style, has_gemini, has_jquants, jp_stock)
 
     # === Layer 1: Macro ===
     macro = analyze_macro()
@@ -192,6 +219,12 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
             summary_points=[f"銘柄コード '{symbol}' の価格データを取得できませんでした。コードを確認してください。"],
             error=f"'{symbol}' のデータを取得できませんでした。銘柄コードを確認してください。",
         )
+
+    # 取引時間中の未確定の足は出来高が途中までしかないため、判定は確定した足だけで行う。
+    # 現在値は表示・損切りラインの起点・急変の警戒にだけ使う。
+    full_df = price_df
+    price_df, live_price = split_live_bar(full_df, symbol, request.timeframe)
+    basis_date = price_df.index[-1].strftime("%Y-%m-%d %H:%M" if request.timeframe in _INTRADAY else "%Y-%m-%d")
 
     # === Liquidity Check ===
     avg_vol = price_df["Volume"].tail(20).mean() if "Volume" in price_df.columns else None
@@ -214,8 +247,11 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
     if request.trade_style == "day":
         fundamental = fundamental_unavailable_day()
     else:
-        fund_data = fetch_fundamentals(symbol, request.jquants_refresh_token)
-        is_jq = bool(fund_data.get("_jq_success"))
+        fund_data = fetch_fundamentals(symbol, request.jquants_api_key)
+        is_jq = bool(fund_data.get("_jq_used"))
+        if jp_stock and has_jquants and not is_jq:
+            # キーはあるが使えなかったときは、J-Quants を使った分析と見分けられるようにする
+            analysis_mode = _analysis_mode(request.trade_style, has_gemini, False, jp_stock)
         has_metrics = any(
             fund_data.get(k) is not None
             for k in ["per", "pbr", "roe", "op_income_growth_avg", "revenue_growth", "free_cash_flow"]
@@ -229,7 +265,13 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
             data_source = "J-Quants + yfinance" if is_jq else "yfinance"
             fundamental = score_fundamental(fund_data, data_source, jp_stock=jp_stock, trade_style=request.trade_style)
             if jp_stock and not has_jquants:
-                fundamental.reasons.append("・ J-Quantsキーを設定すると日本株の公式財務データで精度がさらに向上します")
+                fundamental.reasons.append("・ J-QuantsのAPIキーを設定すると、日本株の財務に公式の通期決算を使えます")
+
+        if jp_stock and has_jquants:
+            if is_jq:
+                fundamental.reasons.append(f"・ J-Quantsの通期決算（{fund_data.get('_jq_fy_end')}期まで）を使用")
+            else:
+                fundamental.reasons.append(_JQUANTS_NOTICES.get(fund_data.get("_jq_status"), _JQUANTS_NOTICES["error"]))
 
         # マクロ環境によるファンダメンタル補正（デイトレ以外のみ適用）
         per = fund_data.get("per")
@@ -253,7 +295,7 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
 
     # === Layer 4: Qualitative ===
     if fund_data is None:
-        fund_data = fetch_fundamentals(symbol, jquants_refresh_token=None)
+        fund_data = fetch_fundamentals(symbol)
     qualitative = score_qualitative(
         fund_data,
         request.gemini_api_key if has_gemini else None,
@@ -266,7 +308,9 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
     # === Layer 6: Accumulation (減点・バランス補正も内部完結済み) ===
     accumulation = None
     try:
-        accumulation = analyze_accumulation(price_df, fund_data, macro, request.trade_style, jp_stock, liquidity_ok)
+        accumulation = analyze_accumulation(
+            price_df, fund_data, macro, request.trade_style, jp_stock, liquidity_ok, live_price
+        )
     except Exception as exc:
         logger.error("Error in analyze_accumulation: %s", type(exc).__name__)
 
@@ -532,8 +576,12 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
         liquidity_ok=liquidity_ok,
         avg_vol=float(avg_vol) if avg_vol is not None and not pd.isna(avg_vol) else None,
         ratio=ratio,
+        timeframe=request.timeframe,
+        live_price=live_price,
     )
-    chart_data = _build_chart_data(price_df, request.timeframe)
+    if live_price is not None:
+        technical.current_price = round(live_price, 2)
+    chart_data = _build_chart_data(full_df, request.timeframe)
     summary_points = _build_summary_points(
         trade_style=request.trade_style,
         final_signal=final_signal,
@@ -570,4 +618,7 @@ def analyze(request: AnalyzeRequest) -> AnalysisResult:
         is_near_earnings=is_near_earnings,
         sector_flow_match=sector_match,
         reliability_rating=reliability,
+        price_is_live=live_price is not None,
+        basis_date=basis_date,
+        splits=[SplitEvent(date=day, ratio=ratio_) for day, ratio_ in splits_from_series(full_df.get("Stock Splits"))],
     )

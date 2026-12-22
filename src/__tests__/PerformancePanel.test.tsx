@@ -62,4 +62,32 @@ describe('PerformancePanel', () => {
       expect(String(mockFetch.mock.calls[mockFetch.mock.calls.length - 1]?.[0])).toContain('trade_style=long_hold');
     });
   });
+
+  it('compares win rates with the overall baseline and flags small samples', async () => {
+    const buy = {
+      ...stats(5, 60, 56, 1.2), independent: 45, avg_excess: -0.3,
+      win_ci_low: 41.2, win_ci_high: 69.8, baseline_rate: 57.3, verdict: 'similar',
+    };
+    const avoid = { ...stats(5, 4, 100, -4), independent: 4, baseline_rate: 42.7, verdict: 'insufficient' };
+    mockFetch.mockResolvedValue(jsonResponse({
+      ...response,
+      horizons: [5],
+      overall: [{ ...stats(5, 64, 57.3, 1.4), avg_excess: 0.1 }],
+      range_accuracy: [{ horizon: 5, evaluated: 40, hit_rate: 82.5, target: 80 }],
+      groups: [
+        { group: 'buy', label: '買い', count: 60, results: [buy] },
+        { group: 'avoid', label: '見送り・売り', count: 4, results: [avoid] },
+      ],
+    }));
+    render(<PerformancePanel onOpenDetail={vi.fn()} />);
+
+    expect(await screen.findByText('分析した全銘柄')).toBeInTheDocument();
+    expect(screen.getByText('上昇 57.3%')).toBeInTheDocument();
+    expect(screen.getByText('全体と差なし')).toBeInTheDocument();
+    expect(screen.getByText('件数不足')).toBeInTheDocument();
+    expect(screen.getByText('全体 57.3%・誤差の範囲 41〜70%')).toBeInTheDocument();
+    expect(screen.getByText('市場平均との差 -0.3%')).toBeInTheDocument();
+    expect(screen.getByText(/重複を除くと45/)).toBeInTheDocument();
+    expect(screen.getByText('5営業日後 82.5%（40件・目標80%）')).toBeInTheDocument();
+  });
 });

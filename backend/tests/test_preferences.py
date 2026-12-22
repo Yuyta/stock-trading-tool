@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pandas as pd
 
 import db_models
+from services.price_data import DailyPrices
 from services.preferences import my_score
 
 
@@ -59,8 +60,9 @@ def test_performance_includes_my_score_group(client, login, session_factory):
 
     days = [date(2026, 1, 5) + timedelta(days=i) for i in range(40)]
     days = [d for d in days if d.weekday() < 5]
-    closes = {s: pd.Series([100.0] + [110.0] * (len(days) - 1), index=days) for s in ("AAA", "BBB")}
-    with patch("routers.insights.get_daily_closes", return_value=closes):
+    closes = pd.Series([100.0] + [110.0] * (len(days) - 1), index=days)
+    prices = {s: DailyPrices(closes) for s in ("AAA", "BBB")}
+    with patch("routers.insights.get_daily_prices", return_value=prices):
         body = client.get("/api/insights/performance", params={"trade_style": "swing"}).json()
     assert body["my_score"]["threshold"] == 60
     assert body["my_score"]["count"] == 1  # AAA (87.5) のみ

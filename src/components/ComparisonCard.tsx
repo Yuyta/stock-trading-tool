@@ -75,6 +75,7 @@ export function ComparisonCard({ comparison: c, formatPrice }: ComparisonCardPro
             {priceLabel(c.previous_price)} → {priceLabel(c.current_price)}
           </span>
           <DeltaBadge value={c.price_change_pct} suffix="%" digits={2} />
+          {c.split_adjusted && <span className="perf-sub">前回の株価は株式分割後の値に換算</span>}
         </div>
         {(c.previous_rsi != null || c.current_rsi != null) && (
           <div className="comparison-stat">
