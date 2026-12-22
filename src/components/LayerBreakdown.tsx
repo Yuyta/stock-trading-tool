@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { Fragment, ReactNode } from 'react';
 import { ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { AnalysisResult } from '../types';
 import { HelpTooltip } from './HelpTooltip';
@@ -219,13 +219,27 @@ export function LayerBreakdown({ result, formatPrice }: LayerBreakdownProps) {
                 </span>
               </>
             )}
+            {(risk.expected_ranges ?? []).map((r) => (
+              <Fragment key={r.horizon_days}>
+                <span>予想レンジ {r.horizon_days}営業日後 <HelpTooltip termKey="expected_range" /></span>
+                <span>
+                  {formatPrice(r.low)}〜{formatPrice(r.high)}
+                  <small className="risk-range-pct">{signedPct(r.low_pct)}〜{signedPct(r.high_pct)}</small>
+                </span>
+              </Fragment>
+            ))}
             {risk.trailing_stop_base != null && (
-              <><span>{risk.trailing_stop_base_label}</span><span>{formatPrice(risk.trailing_stop_base)}</span></>
+              <><span>{risk.trailing_stop_base_label} <HelpTooltip termKey="stop_width" /></span><span>{formatPrice(risk.trailing_stop_base)}</span></>
             )}
             {risk.trailing_stop_high != null && (
               <><span>{risk.trailing_stop_high_label}</span><span>{formatPrice(risk.trailing_stop_high)}</span></>
             )}
           </div>
+          {risk.stop_is_volatility_based && risk.annual_volatility_pct != null && (
+            <p className="risk-note">
+              予想レンジは約80%の確率で収まる見込みの範囲で、方向の予想ではありません。レンジと損切りの幅は、この銘柄の最近の値動き（年率{risk.annual_volatility_pct}%）から計算しています。
+            </p>
+          )}
           {risk.warnings?.length > 0 && <ReasonList reasons={risk.warnings} />}
         </Layer>
       )}

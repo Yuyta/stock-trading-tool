@@ -1,4 +1,4 @@
-"""答え合わせ・保有銘柄評価用の日足終値の取得とメモリキャッシュ。
+"""答え合わせ・保有銘柄評価用の日足終値と株式分割の取得、メモリキャッシュ。
 
 Render 無料枠はスリープでメモリが消えるため、キャッシュは「あれば使う」程度の位置づけ。
 Yahoo 側のレート制限を避けるため、未キャッシュの銘柄はまとめて1回の yf.download で取得する。
@@ -8,19 +8,31 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from threading import Lock
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
 
+from services.splits import Split, splits_from_series
+
 logger = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 6 * 60 * 60
 _MAX_CACHE_SYMBOLS = 300
 
-# symbol -> (取得時刻, 取得開始日, 終値シリーズ[index は date])
-_cache: Dict[str, Tuple[float, date, pd.Series]] = {}
+
+@dataclass(frozen=True)
+class DailyPrices:
+    """終値（index は date。過去分も今の株数基準に調整済み）と、取得期間内の株式分割。"""
+
+    closes: pd.Series
+    splits: List[Split] = field(default_factory=list)
+
+
+# symbol -> (取得時刻, 取得開始日, 終値と分割)
+_cache: Dict[str, Tuple[float, date, DailyPrices]] = {}
 _lock = Lock()
 
 
@@ -40,8 +52,8 @@ def _to_date_index(series: pd.Series) -> pd.Series:
     return result[~result.index.duplicated(keep="last")].sort_index()
 
 
-def _download(symbols: List[str], start: date) -> Dict[str, pd.Series]:
-    """yfinance から日足終値を取得する。取得できなかった銘柄は結果に含めない。"""
+def _download(symbols: List[str], start: date) -> Dict[str, DailyPrices]:
+    """yfinance から日足終値と株式分割を取得する。取得できなかった銘柄は結果に含めない。"""
     import yfinance as yf
 
     if not symbols:
@@ -52,6 +64,7 @@ def _download(symbols: List[str], start: date) -> Dict[str, pd.Series]:
             start=start.isoformat(),
             interval="1d",
             auto_adjust=False,
+            actions=True,
             progress=False,
             group_by="ticker",
             threads=False,
@@ -62,30 +75,31 @@ def _download(symbols: List[str], start: date) -> Dict[str, pd.Series]:
     if df is None or df.empty:
         return {}
 
-    result: Dict[str, pd.Series] = {}
+    result: Dict[str, DailyPrices] = {}
     for symbol in symbols:
         try:
             if isinstance(df.columns, pd.MultiIndex):
                 if symbol not in df.columns.get_level_values(0):
                     continue
-                close = df[symbol]["Close"]
+                table = df[symbol]
             else:
-                close = df["Close"]
-            series = _to_date_index(close)
+                table = df
+            series = _to_date_index(table["Close"])
+            splits = splits_from_series(table["Stock Splits"].dropna()) if "Stock Splits" in table.columns else []
         except Exception:
             continue
         if not series.empty:
-            result[symbol] = series
+            result[symbol] = DailyPrices(series, splits)
     return result
 
 
-def get_daily_closes(symbols: Iterable[str], start: date) -> Dict[str, pd.Series]:
-    """銘柄ごとの日足終値（start の少し前から）を返す。取得できない銘柄は含めない。"""
+def get_daily_prices(symbols: Iterable[str], start: date) -> Dict[str, DailyPrices]:
+    """銘柄ごとの日足終値と株式分割（start の少し前から）を返す。取得できない銘柄は含めない。"""
     wanted = sorted({s for s in symbols if s})
     fetch_start = start - timedelta(days=10)
     now = time.monotonic()
 
-    found: Dict[str, pd.Series] = {}
+    found: Dict[str, DailyPrices] = {}
     missing: List[str] = []
     with _lock:
         for symbol in wanted:
@@ -98,16 +112,17 @@ def get_daily_closes(symbols: Iterable[str], start: date) -> Dict[str, pd.Series
     if missing:
         fetched = _download(missing, fetch_start)
         with _lock:
-            for symbol, series in fetched.items():
-                _cache[symbol] = (time.monotonic(), fetch_start, series)
-                found[symbol] = series
+            for symbol, prices in fetched.items():
+                _cache[symbol] = (time.monotonic(), fetch_start, prices)
+                found[symbol] = prices
             if len(_cache) > _MAX_CACHE_SYMBOLS:
                 for key, _ in sorted(_cache.items(), key=lambda kv: kv[1][0])[: len(_cache) - _MAX_CACHE_SYMBOLS]:
                     _cache.pop(key, None)
     return found
 
 
-def latest_close(series: Optional[pd.Series]) -> Optional[Tuple[date, float]]:
-    if series is None or series.empty:
+def latest_close(prices: Optional[DailyPrices]) -> Optional[Tuple[date, float]]:
+    if prices is None or prices.closes.empty:
         return None
+    series = prices.closes
     return series.index[-1], float(series.iloc[-1])

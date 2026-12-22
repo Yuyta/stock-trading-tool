@@ -28,24 +28,27 @@ import './App.css';
 
 const SETTINGS_KEY = 'stock_analyzer_settings';
 
-const defaultSettings: AppSettings = { jquantsRefreshToken: '', geminiApiKey: '' };
+const defaultSettings: AppSettings = { jquantsApiKey: '', geminiApiKey: '' };
+
+/** 保存済みの設定から今使う項目だけを読む。廃止された J-Quants V1 のトークンは引き継がない。 */
+function parseSettings(raw: string): AppSettings {
+  const saved = JSON.parse(raw) as Partial<AppSettings>;
+  return {
+    jquantsApiKey: saved.jquantsApiKey ?? '',
+    geminiApiKey: saved.geminiApiKey ?? '',
+    persistInLocalStorage: Boolean(saved.persistInLocalStorage),
+  };
+}
 
 function loadSettings(): AppSettings {
   try {
     const sessionRaw = sessionStorage.getItem(SETTINGS_KEY);
-    if (sessionRaw) {
-      localStorage.removeItem(SETTINGS_KEY);
-      return { ...defaultSettings, ...JSON.parse(sessionRaw), persistInLocalStorage: false };
-    }
-
-    const savedRaw = localStorage.getItem(SETTINGS_KEY);
+    const savedRaw = sessionRaw ?? localStorage.getItem(SETTINGS_KEY);
     if (!savedRaw) return defaultSettings;
-    const saved = { ...defaultSettings, ...JSON.parse(savedRaw) } as AppSettings;
-    if (!saved.persistInLocalStorage) {
-      // 旧版では常に localStorage に保存していたため、タブ内保存へ移行する。
-      sessionStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...saved, persistInLocalStorage: false }));
-      localStorage.removeItem(SETTINGS_KEY);
-    }
+    const saved = parseSettings(savedRaw);
+    if (sessionRaw) saved.persistInLocalStorage = false;
+    // 旧版の保存内容を今の形に書き直す（常に localStorage に保存していた版からの移行と、廃止した項目の消去）
+    saveSettings(saved);
     return saved;
   } catch {
     return defaultSettings;
@@ -369,6 +372,7 @@ export default function App() {
     if (risk) {
       summaryText += `■ ⚖️ リスク管理\n` +
         `・流動性: ${risk.liquidity_ok ? '✅ 問題なし' : '❌ 要注意'}\n` +
+        `${(risk.expected_ranges ?? []).map(r => `・予想レンジ(${r.horizon_days}営業日後・約${r.confidence_pct}%): ${r.low.toLocaleString()}〜${r.high.toLocaleString()}\n`).join('')}` +
         `${risk.trailing_stop_base ? `・${risk.trailing_stop_base_label}: ${risk.trailing_stop_base.toLocaleString()}\n` : ''}` +
         `${risk.trailing_stop_high ? `・${risk.trailing_stop_high_label}: ${risk.trailing_stop_high.toLocaleString()}\n` : ''}` +
         `${risk.warnings?.length ? `⚠️ 警告:\n ${risk.warnings.map(w => `  - ${w}`).join('\n')}\n` : ''}\n`;

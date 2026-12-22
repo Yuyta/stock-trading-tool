@@ -4,7 +4,7 @@ export interface AnalyzeRequest {
   symbol: string;
   timeframe: string;
   trade_style?: TradeStyle | string;
-  jquants_refresh_token?: string;
+  jquants_api_key?: string;
   gemini_api_key?: string;
 }
 
@@ -129,6 +129,16 @@ export interface AccumulationResult {
   score_momentum: number;
 }
 
+/** 直近の値動きの大きさから見積もった予想レンジ（上がるか下がるかは予想しない） */
+export interface ExpectedRange {
+  horizon_days: number;
+  low: number;
+  high: number;
+  low_pct: number;
+  high_pct: number;
+  confidence_pct: number;
+}
+
 export interface RiskInfo {
   liquidity_ok?: boolean;
   avg_daily_volume?: number;
@@ -136,6 +146,10 @@ export interface RiskInfo {
   trailing_stop_base_label: string;
   trailing_stop_high?: number;
   trailing_stop_high_label: string;
+  // 以下は古い履歴の result_json には含まれない
+  annual_volatility_pct?: number | null;
+  expected_ranges?: ExpectedRange[];
+  stop_is_volatility_based?: boolean;
   warnings: string[];
 }
 
@@ -165,10 +179,14 @@ export interface AnalysisResult {
   sector_flow_match?: boolean;
   reliability_rating: string;
   prev_signal?: string;
+  /** 取引時間中の分析。表示する株価は現在値、判定は basis_date までの確定した足に基づく */
+  price_is_live?: boolean;
+  basis_date?: string | null;
+  splits?: { date: string; ratio: number }[];
 }
 
 export interface AppSettings {
-  jquantsRefreshToken: string;
+  jquantsApiKey: string;
   geminiApiKey: string;
   persistInLocalStorage?: boolean;
 }
@@ -222,6 +240,7 @@ export interface HistoryComparison {
   previous_price?: number | null;
   current_price?: number | null;
   price_change_pct?: number | null;
+  split_adjusted?: boolean;
   previous_rsi?: number | null;
   current_rsi?: number | null;
   layers: LayerDelta[];
@@ -257,14 +276,32 @@ export interface SearchResult {
 
 // ===== 答え合わせ（シグナル成績） =====
 
+export type PerformanceVerdict = 'insufficient' | 'similar' | 'better' | 'worse';
+
 export interface PerformanceStats {
   horizon: number;
   evaluated: number;
+  /** 同じ銘柄で評価期間が重なる分析を1件と数えた件数 */
+  independent?: number;
   win_rate?: number | null;
   avg_return?: number | null;
   median_return?: number | null;
   best?: number | null;
   worst?: number | null;
+  /** 市場平均（TOPIX・S&P500 連動 ETF）との差の平均 */
+  avg_excess?: number | null;
+  win_ci_low?: number | null;
+  win_ci_high?: number | null;
+  /** 判定に関係なく、分析した全銘柄で同じ「当たり」になった割合 */
+  baseline_rate?: number | null;
+  verdict?: PerformanceVerdict | null;
+}
+
+export interface RangeAccuracy {
+  horizon: number;
+  evaluated: number;
+  hit_rate?: number | null;
+  target: number;
 }
 
 export interface PerformanceGroup {
@@ -282,7 +319,7 @@ export interface PerformanceItem {
   group: string;
   created_at: string;
   base_price?: number | null;
-  returns: { horizon: number; return_pct?: number | null }[];
+  returns: { horizon: number; return_pct?: number | null; excess_pct?: number | null }[];
 }
 
 export interface MyScorePerformance {
@@ -298,6 +335,8 @@ export interface PerformanceResponse {
   symbol_count: number;
   truncated: boolean;
   missing_symbols: string[];
+  overall?: PerformanceStats[];
+  range_accuracy?: RangeAccuracy[];
   groups: PerformanceGroup[];
   items: PerformanceItem[];
   my_score?: MyScorePerformance | null;
@@ -338,6 +377,8 @@ export interface Holding {
   acquired_on?: string | null;
   note?: string | null;
   created_at: string;
+  /** 登録後の株式分割で換算した倍率（quantity / avg_cost は換算後の値） */
+  split_factor?: number;
   cost_basis: number;
   current_price?: number | null;
   price_date?: string | null;

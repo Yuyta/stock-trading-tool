@@ -24,17 +24,21 @@ def analyze_accumulation(
     trade_style: str,
     jp_stock: bool,
     liquidity_ok: Optional[bool],
+    live_price: Optional[float] = None,
 ) -> AccumulationResult:
+    """price_df は確定した足だけ。live_price は取引時間中の現在値で、急変・急落の警戒にだけ使う。"""
     stoppers: list[str] = []
     triggered_conditions: list[str] = []
 
     closes = price_df["Close"]
     volumes = price_df["Volume"] if "Volume" in price_df.columns else None
 
+    latest_price = live_price if live_price is not None else float(closes.iloc[-1])
+
     is_high_drop = False
     if len(closes) >= 60:
         high_60 = float(closes.tail(60).max())
-        if high_60 > 0 and (float(closes.iloc[-1]) / high_60 - 1.0) * 100.0 < -20.0:
+        if high_60 > 0 and (latest_price / high_60 - 1.0) * 100.0 < -20.0:
             is_high_drop = True
             if trade_style != "long_hold":
                 stoppers.append("直近高値から-20%以上下落")
@@ -46,6 +50,11 @@ def analyze_accumulation(
         change = (float(closes.iloc[-1]) / float(closes.iloc[-2]) - 1.0) * 100.0
         if abs(change) >= 5.0:
             stoppers.append(f"大幅ギャップ発生 ({change:.1f}%)")
+
+    if live_price is not None and float(closes.iloc[-1]) > 0:
+        live_change = (live_price / float(closes.iloc[-1]) - 1.0) * 100.0
+        if abs(live_change) >= 5.0:
+            stoppers.append(f"直近の急変 ({live_change:+.1f}%)")
 
     if volumes is not None and len(volumes) >= 25:
         vol_ma5 = volumes.rolling(5).mean()

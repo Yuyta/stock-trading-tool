@@ -42,7 +42,7 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span className="input-label">
                 <Key size={14} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} />
-                J-Quants リフレッシュトークン（任意）
+                J-Quants API キー（任意）
               </span>
               <a
                 href="https://jpx-jquants.com/"
@@ -57,10 +57,14 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
               type="password"
               className="input"
               placeholder="日本株の公式決算データで精度向上"
-              value={local.jquantsRefreshToken}
-              onChange={(e) => setLocal({ ...local, jquantsRefreshToken: e.target.value })}
+              value={local.jquantsApiKey}
+              onChange={(e) => setLocal({ ...local, jquantsApiKey: e.target.value })}
               autoComplete="off"
+              aria-label="J-Quants API キー"
             />
+            <small className="input-hint">
+              J-Quantsのダッシュボードで発行したV2のAPIキーを入力します。以前のリフレッシュトークンは2026年6月に廃止され、使えません。
+            </small>
           </div>
 
           <div className="input-group">
@@ -106,7 +110,7 @@ export function SettingsModal({ settings, onSave, onClose }: Props) {
             type="button"
             className="button secondary"
             onClick={() => {
-              onSave({ jquantsRefreshToken: '', geminiApiKey: '', persistInLocalStorage: false });
+              onSave({ jquantsApiKey: '', geminiApiKey: '', persistInLocalStorage: false });
               onClose();
             }}
           >

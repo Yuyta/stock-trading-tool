@@ -60,9 +60,9 @@ export function Header({
 }: HeaderProps) {
   const apiStatusLabel =
     backendOnline === true
-      ? settings.jquantsRefreshToken && settings.geminiApiKey
+      ? settings.jquantsApiKey && settings.geminiApiKey
         ? 'J-Quants + Gemini'
-        : settings.jquantsRefreshToken
+        : settings.jquantsApiKey
           ? 'J-Quants'
           : settings.geminiApiKey
             ? 'Gemini'

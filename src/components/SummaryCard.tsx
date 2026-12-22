@@ -13,6 +13,7 @@ type PointTone = 'good' | 'warn' | 'neutral';
 const POINT_LABEL_TONES: Record<string, PointTone> = {
   強み: 'good',
   注意点: 'warn',
+  予想レンジ: 'neutral',
   リスク管理目安: 'neutral',
 };
 
@@ -28,6 +29,13 @@ function toSummaryItems(points: string[]): Array<{ label?: string; tone: PointTo
       }
       return { tone: 'neutral' as PointTone, text: pt };
     });
+}
+
+/** "2026-12-22" → "12/22"、"2026-12-22 10:05" → "12/22 10:05" */
+function formatBasis(value: string): string {
+  const [day, time] = value.split(' ');
+  const [, month, date] = day.split('-');
+  return `${Number(month)}/${Number(date)}${time ? ` ${time}` : ''}`;
 }
 
 export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
@@ -73,6 +81,11 @@ export function SummaryCard({ result, isSharing, onShare }: SummaryCardProps) {
             {styleLabel} ・ {result.analysis_mode}
             {completeness != null && completeness < 80 && ` ・ データ充実度 ${completeness.toFixed(0)}%`}
           </div>
+          {result.price_is_live && result.basis_date && (
+            <div className="summary-meta">
+              判定は値が確定した{formatBasis(result.basis_date)}の足まで（株価は現在値）
+            </div>
+          )}
         </div>
 
         <button

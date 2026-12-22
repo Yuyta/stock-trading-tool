@@ -2,10 +2,14 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
+import pytest
 from unittest.mock import patch
 
 import db_models
-from services.performance import classify_signal, compute_performance, dedupe_daily, evaluate_returns
+from services.performance import (
+    benchmark_of, classify_signal, compute_performance, dedupe_daily, evaluate_returns, wilson_interval,
+)
+from services.price_data import DailyPrices
 
 
 def _closes(start: date, prices):
@@ -129,20 +133,24 @@ def test_performance_endpoint(client, login, session_factory):
     db.commit()
     db.close()
 
-    closes = {
-        "AAPL": _closes(date(2026, 1, 5), [100] + [101] * 25),
-        "MSFT": _closes(date(2026, 1, 5), [200] + [190] * 25),
+    prices = {
+        "AAPL": DailyPrices(_closes(date(2026, 1, 5), [100] + [101] * 25)),
+        "MSFT": DailyPrices(_closes(date(2026, 1, 5), [200] + [190] * 25)),
+        "SPY": DailyPrices(_closes(date(2026, 1, 5), [500] + [510] * 25)),
     }
-    with patch("routers.insights.get_daily_closes", return_value=closes) as mocked:
+    with patch("routers.insights.get_daily_prices", return_value=prices) as mocked:
         resp = client.get("/api/insights/performance", params={"trade_style": "swing"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert mocked.call_args.args[0] == {"AAPL", "MSFT"}
+    assert mocked.call_args.args[0] == {"AAPL", "MSFT", "SPY"}  # 市場平均も一緒に取得する
+    assert body["symbol_count"] == 2
     assert body["horizons"] == [5, 20]
     assert body["analyzed_count"] == 2 and body["truncated"] is False
     groups = {g["group"]: g for g in body["groups"]}
     assert groups["buy"]["results"][1]["win_rate"] == 100.0
     assert groups["avoid"]["results"][0]["avg_return"] == -5.0
+    assert groups["buy"]["results"][0]["avg_excess"] == -1.0  # +1% − 市場 +2%
+    assert body["overall"][0]["win_rate"] == 50.0
     assert {item["symbol"] for item in body["items"]} == {"AAPL", "MSFT"}
 
 
@@ -158,7 +166,90 @@ def test_performance_endpoint_requires_login_and_scopes_to_user(client, login, s
     db.close()
 
     login("bob")
-    with patch("routers.insights.get_daily_closes", return_value={}) as mocked:
+    with patch("routers.insights.get_daily_prices", return_value={}) as mocked:
         body = client.get("/api/insights/performance").json()
     assert body["analyzed_count"] == 0
     mocked.assert_not_called()
+
+
+def test_evaluate_returns_converts_price_across_split():
+    """分析後に1:10の分割があっても、−90% ではなく実際の騰落率になること"""
+    closes = _closes(date(2026, 1, 5), [100, 101, 102, 103])  # Yahoo の終値は分割後の基準に調整済み
+    created = datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc)
+    split = [(date(2026, 1, 7), 10.0)]
+
+    def run(price, splits):
+        return evaluate_returns(
+            symbol="7203.T", created_at=created, analysis_price=price, closes=closes, horizons=[3], as_of=AS_OF, splits=splits,
+        )
+
+    result = run(1000.0, split)
+    assert result["base_price"] == 100.0 and result["returns"] == {3: 3.0}
+    # 株価だけ先に調整済みだった場合は、二重に換算しない
+    assert run(100.0, split)["returns"] == {3: 3.0}
+    # 分析日以前の分割は、分析時の株価にすでに反映されている
+    assert run(100.0, [(date(2026, 1, 5), 10.0)])["returns"] == {3: 3.0}
+
+
+def test_excess_return_uses_market_over_same_dates():
+    closes = _closes(date(2026, 1, 5), [100, 105, 110])
+    market = _closes(date(2026, 1, 5), [2000, 2040, 2060])
+    result = evaluate_returns(
+        symbol="7203.T", created_at=datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc), analysis_price=98.0,
+        closes=closes, horizons=[2, 5], as_of=AS_OF, benchmark=market,
+    )
+    assert result["excess"] == {2: 7.0, 5: None}  # 終値どうしの +10% − 市場 +3%
+    assert benchmark_of("7203.T") == "1306.T" and benchmark_of("BRK-B") == "SPY"
+    assert benchmark_of("0700.HK") is None and benchmark_of("BTC-USD") is None and benchmark_of("^N225") is None
+
+
+def _rows(symbols, day, signal="Buy", metrics=None):
+    t = datetime(day.year, day.month, day.day, 18, tzinfo=timezone.utc)
+    return [
+        {"id": f"{s}-{day}", "symbol": s, "signal": signal, "created_at": t, "metrics": metrics or {}} for s in symbols
+    ]
+
+
+def test_overlapping_analyses_of_same_symbol_count_once():
+    """同じ銘柄を毎日分析しても、評価期間が重なる分は独立した件数に数えないこと"""
+    closes = {"AAA": _closes(date(2026, 1, 5), range(100, 120))}
+    rows = [row for d in (5, 6, 7, 8, 9) for row in _rows(["AAA"], date(2026, 1, d))]
+    stats = {g["group"]: g for g in compute_performance(rows, closes, [5], as_of=AS_OF)["groups"]}["buy"]["results"][0]
+    assert stats["evaluated"] == 5 and stats["independent"] == 1
+    assert stats["win_rate"] == 100.0 and stats["verdict"] == "insufficient"
+
+
+def test_verdict_compares_win_rate_with_baseline():
+    """勝率は、分析した全銘柄の上昇率と比べて初めて「良い」と判定すること"""
+    up, down = [f"U{i}" for i in range(80)], [f"D{i}" for i in range(80)]
+    closes = {s: _closes(date(2026, 1, 5), [100, 110]) for s in up} | {s: _closes(date(2026, 1, 5), [100, 90]) for s in down}
+
+    def buy_stats(buys):
+        rows = _rows(buys, date(2026, 1, 5)) + _rows([s for s in up + down if s not in buys], date(2026, 1, 5), "Hold")
+        groups = compute_performance(rows, closes, [1], as_of=AS_OF)["groups"]
+        return {g["group"]: g for g in groups}["buy"]["results"][0]
+
+    assert buy_stats(up[:35] + down[:5])["verdict"] == "better"
+    assert buy_stats(up[:20] + down[:20])["verdict"] == "similar"
+    worse = buy_stats(up[:5] + down[:35])
+    assert worse["verdict"] == "worse" and worse["baseline_rate"] == 50.0
+    assert worse["win_ci_low"] < worse["win_rate"] < worse["win_ci_high"]
+
+
+def test_wilson_interval_stays_in_bounds():
+    assert wilson_interval(1.0, 1)[1] == pytest.approx(1.0) and wilson_interval(0.0, 1)[0] == pytest.approx(0.0)
+    low, high = wilson_interval(0.5, 100)
+    assert 0.37 < low < 0.38 and 0.62 < high < 0.63
+
+
+def test_range_accuracy_checks_stored_ranges_after_split():
+    closes = {"AAA": _closes(date(2026, 1, 5), [10, 10.4]), "BBB": _closes(date(2026, 1, 5), [100, 120])}
+    metrics = {"price": 100.0, "ranges": {"1": [95.0, 105.0]}}
+    rows = _rows(["AAA", "BBB"], date(2026, 1, 5), metrics=metrics)
+    result = compute_performance(
+        rows, closes, [1, 2], as_of=AS_OF, splits_by_symbol={"AAA": [(date(2026, 1, 6), 10.0)]},
+    )
+    assert result["range_accuracy"] == [
+        {"horizon": 1, "evaluated": 2, "hit_rate": 50.0},
+        {"horizon": 2, "evaluated": 0, "hit_rate": None},
+    ]

@@ -16,7 +16,7 @@ export function analyzeSymbol({ symbol, timeframe, tradeStyle, settings }: Analy
       symbol: symbol.trim().toUpperCase(),
       timeframe,
       trade_style: tradeStyle,
-      jquants_refresh_token: settings.jquantsRefreshToken || undefined,
+      jquants_api_key: settings.jquantsApiKey || undefined,
       gemini_api_key: settings.geminiApiKey || undefined,
     }),
   });

@@ -13,7 +13,7 @@ def fundamental_unavailable() -> FundamentalResult:
         max_score=0,
         data_source="未設定（J-Quantsキー必要）",
         reasons=[
-            "・ 日本株の財務データを取得できませんでした（J-Quantsトークン設定で精度向上）",
+            "・ 日本株の財務データを取得できませんでした（J-QuantsのAPIキー設定で精度向上）",
         ],
     )
 

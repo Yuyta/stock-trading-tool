@@ -50,6 +50,8 @@ backend/
         ├── qualitative.py   # Layer 4: ニュース感情・長期事業展望 AI分析
         ├── income.py        # Layer 5: 配当・インカム + 持続性・連続配当履歴
         ├── accumulation.py  # Layer 6: 先回り検知 (6要素 + コンボ)
+        ├── bars.py          # 取引時間中の未確定の足の判定
+        ├── volatility.py    # 値動きの大きさ・予想レンジ・損切り幅
         ├── risk.py          # リスク管理・損切り目安
         └── engine.py        # 統合スコアリング・制約・ストッパー・要約テキスト生成
 ```

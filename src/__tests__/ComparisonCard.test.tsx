@@ -55,4 +55,11 @@ describe('ComparisonCard', () => {
     expect(screen.getByText('-1.25%')).toBeInTheDocument();
     expect(screen.queryByText('新たに発火した先回り条件')).not.toBeInTheDocument();
   });
+
+  it('notes when the previous price was converted for a stock split', () => {
+    const { rerender } = render(<ComparisonCard comparison={base} formatPrice={formatPrice} />);
+    expect(screen.queryByText(/株式分割後の値に換算/)).not.toBeInTheDocument();
+    rerender(<ComparisonCard comparison={{ ...base, split_adjusted: true }} formatPrice={formatPrice} />);
+    expect(screen.getByText(/株式分割後の値に換算/)).toBeInTheDocument();
+  });
 });

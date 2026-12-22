@@ -24,7 +24,10 @@ from services.history_metrics import (
     dump_metrics,
     load_metrics,
     metrics_from_result_json,
+    stored_splits,
 )
+from services.performance import exchange_date
+from services.splits import clean_splits, split_factor
 
 router = APIRouter(prefix="/api", tags=["history"])
 
@@ -93,6 +96,7 @@ def _comparison(
             current_signal=current_signal,
             previous_metrics=_metrics_of(previous),
             current_metrics=current_metrics,
+            symbol=previous.symbol,
         )
     )
 
@@ -191,7 +195,7 @@ def get_history_timeline(
     current_user: db_models.User = Depends(require_current_user),
     db: Session = Depends(get_db),
 ):
-    """銘柄ごとのスコア・株価の推移（古い順）。"""
+    """銘柄ごとのスコア・株価の推移（古い順）。株価は株式分割後の基準にそろえる。"""
     query = (
         db.query(History)
         .options(_WITHOUT_RESULT_JSON)
@@ -201,9 +205,14 @@ def get_history_timeline(
         query = query.filter(History.trade_style == trade_style)
     rows = query.order_by(History.created_at.desc()).limit(limit).all()
 
+    entries = [(row, _metrics_of(row)) for row in reversed(rows)]
+    splits = clean_splits(split for _, metrics in entries for split in stored_splits(metrics))
+
     points = []
-    for row in reversed(rows):
-        metrics = _metrics_of(row)
+    for row, metrics in entries:
+        price = metrics.get("price")
+        if price and splits:
+            price = round(price / split_factor(splits, exchange_date(row.symbol, row.created_at)), 4)
         points.append(
             HistoryTimelinePoint(
                 id=row.id,
@@ -211,7 +220,7 @@ def get_history_timeline(
                 signal=row.signal,
                 trade_style=row.trade_style,
                 score_pct=metrics.get("score_pct"),
-                price=metrics.get("price"),
+                price=price,
                 rsi=metrics.get("rsi"),
             )
         )

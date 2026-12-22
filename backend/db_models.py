@@ -128,6 +128,8 @@ class Holding(Base):
     acquired_on = Column(Date, nullable=True)
     note = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # quantity / avg_cost を最後に入力した日時。これより後の株式分割を換算する（NULL なら created_at）
+    basis_at = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="holdings")
 

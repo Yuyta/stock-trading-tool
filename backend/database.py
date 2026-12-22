@@ -55,6 +55,11 @@ def ensure_schema_compatibility(target_engine=engine) -> None:
             if column not in columns:
                 with target_engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE analysis_histories ADD COLUMN {column} TEXT"))
+    if "holdings" in inspector.get_table_names():
+        columns = {col["name"] for col in inspector.get_columns("holdings")}
+        if "basis_at" not in columns:
+            with target_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE holdings ADD COLUMN basis_at TIMESTAMP WITH TIME ZONE"))
 
 
 def get_db():

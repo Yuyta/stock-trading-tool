@@ -2287,6 +2287,59 @@
   background: rgba(59, 130, 246, 0.06);
 }
 
+.perf-row-overall th,
+.perf-row-overall td {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.perf-win-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+}
+
+.perf-verdict {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.perf-verdict.muted {
+  color: var(--text-secondary);
+}
+
+.perf-verdict.up {
+  color: var(--success);
+}
+
+.perf-verdict.down {
+  color: var(--danger);
+}
+
+.perf-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+
+.risk-range-pct {
+  display: block;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.risk-note {
+  margin: 0.6rem 0;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
 .perf-win {
   font-weight: 700;
 }

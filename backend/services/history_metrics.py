@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 import logging
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy.orm import Session
+
+from services.performance import exchange_date
+from services.splits import Split, clean_splits, split_factor
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,7 @@ LAYER_DEFS = (
 
 _MAX_CONDITIONS = 20
 _MAX_CONDITION_LEN = 100
+_MAX_RANGES = 5
 
 
 def _num(value: Any) -> Optional[float]:
@@ -37,6 +41,31 @@ def _num(value: Any) -> Optional[float]:
         return None
     f = float(value)
     return f if math.isfinite(f) else None
+
+
+def _expected_ranges(risk: Dict[str, Any]) -> Dict[str, List[float]]:
+    """予想レンジを {営業日数: [下限, 上限]} の形で取り出す（答え合わせ用）。"""
+    raw = risk.get("expected_ranges")
+    ranges: Dict[str, List[float]] = {}
+    for item in raw[:_MAX_RANGES] if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        days, low, high = _num(item.get("horizon_days")), _num(item.get("low")), _num(item.get("high"))
+        if days is not None and 0 < days <= 250 and low is not None and high is not None and 0 < low < high:
+            ranges[str(int(days))] = [low, high]
+    return ranges
+
+
+def _split_events(result: Dict[str, Any]) -> List[List[Any]]:
+    raw = result.get("splits")
+    pairs = [(s.get("date"), s.get("ratio")) for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
+    return [[day.isoformat(), ratio] for day, ratio in clean_splits(pairs)]
+
+
+def stored_splits(metrics: Dict[str, Any]) -> List[Split]:
+    """metrics に保存した株式分割。分割のない銘柄や古い履歴では空。"""
+    raw = metrics.get("splits")
+    return clean_splits(raw) if isinstance(raw, list) else []
 
 
 def _section(result: Dict[str, Any], key: str) -> Dict[str, Any]:
@@ -85,7 +114,7 @@ def extract_metrics(result: Dict[str, Any]) -> Dict[str, Any]:
 
     macro_passed = macro.get("passed")
 
-    return {
+    metrics: Dict[str, Any] = {
         "v": METRICS_VERSION,
         "price": _num(technical.get("current_price")),
         "score_pct": score_pct,
@@ -96,6 +125,14 @@ def extract_metrics(result: Dict[str, Any]) -> Dict[str, Any]:
         # 損切り目安（保有銘柄の評価で使う）。v1 の行には無い
         "stop_base": _num(risk.get("trailing_stop_base")),
     }
+    # 以下は該当するときだけ保存する（古い履歴の result_json には無い値なので METRICS_VERSION は変えない）
+    ranges = _expected_ranges(risk)
+    if ranges:
+        metrics["ranges"] = ranges
+    splits = _split_events(result)
+    if splits:
+        metrics["splits"] = splits
+    return metrics
 
 
 def metrics_from_result_json(result_json: Optional[str]) -> Dict[str, Any]:
@@ -135,9 +172,17 @@ def build_comparison(
     current_signal: str,
     previous_metrics: Dict[str, Any],
     current_metrics: Dict[str, Any],
+    symbol: str = "",
 ) -> Dict[str, Any]:
-    """前回の分析と今回の分析の差分を、HistoryComparison 相当の dict にする。"""
+    """前回の分析と今回の分析の差分を、HistoryComparison 相当の dict にする。
+
+    前回の分析より後に株式分割があれば、前回の株価を今の株数基準に換算して比べる。
+    """
     prev_price = _num(previous_metrics.get("price"))
+    splits = stored_splits(current_metrics)
+    factor = split_factor(splits, exchange_date(symbol, previous_created_at)) if splits else 1.0
+    if prev_price is not None and factor != 1.0:
+        prev_price = round(prev_price / factor, 4)
     curr_price = _num(current_metrics.get("price"))
     price_change_pct = None
     if prev_price and curr_price is not None:
@@ -188,6 +233,7 @@ def build_comparison(
         "previous_price": prev_price,
         "current_price": curr_price,
         "price_change_pct": price_change_pct,
+        "split_adjusted": factor != 1.0,
         "previous_rsi": _num(previous_metrics.get("rsi")),
         "current_rsi": _num(current_metrics.get("rsi")),
         "layers": layers,

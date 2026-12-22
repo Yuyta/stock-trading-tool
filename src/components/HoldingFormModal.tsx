@@ -88,6 +88,11 @@ export function HoldingFormModal({ holding, isBusy = false, onSave, onCancel }: 
                   value={avgCost} onChange={(e) => setAvgCost(e.target.value)} />
               </div>
             </div>
+            <small className="input-hint">
+              {holding && (holding.split_factor ?? 1) !== 1
+                ? '株式分割を反映した株数・単価を表示しています。証券会社の表示と違う場合は直してください。'
+                : '株数・単価は、証券会社の画面にある今の値を入力してください。登録後の株式分割は自動で反映します。'}
+            </small>
             <label className="input-label" htmlFor="holding-date">取得日（任意）</label>
             <input id="holding-date" className="input" type="date" max={today} value={acquiredOn}
               onChange={(e) => setAcquiredOn(e.target.value)} />

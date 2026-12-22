@@ -71,10 +71,16 @@ export const Portfolio: React.FC<PortfolioProps> = ({ onBack, onAnalyzeSymbol, o
     setIsSaving(true);
     try {
       if (editing && editing !== 'new') {
+        // 株数・単価を送ると「今の株数基準で入力した」ことになるため、変更したときだけ送る
+        const amountsChanged = values.quantity !== editing.quantity || values.avg_cost !== editing.avg_cost;
         await apiFetch(`/api/portfolio/holdings/${editing.id}`, {
           method: 'PATCH',
           requireCsrf: true,
-          body: JSON.stringify({ quantity: values.quantity, avg_cost: values.avg_cost, acquired_on: values.acquired_on, note: values.note }),
+          body: JSON.stringify({
+            ...(amountsChanged && { quantity: values.quantity, avg_cost: values.avg_cost }),
+            acquired_on: values.acquired_on,
+            note: values.note,
+          }),
         });
       } else {
         await apiFetch('/api/portfolio/holdings', { method: 'POST', requireCsrf: true, body: JSON.stringify(values) });
@@ -212,6 +218,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({ onBack, onAnalyzeSymbol, o
                     <td>
                       <div>{h.quantity.toLocaleString('ja-JP')}株</div>
                       <div className="perf-sub">{money(h.avg_cost, h.currency)}</div>
+                      {(h.split_factor ?? 1) !== 1 && <div className="perf-sub">株式分割を反映済み</div>}
                     </td>
                     <td>
                       <div>{money(h.current_price, h.currency)}</div>
@@ -268,6 +275,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({ onBack, onAnalyzeSymbol, o
         <ul className="perf-notes">
           <li>このページは保有状況の記録・確認用です。売買の発注は行いません。</li>
           <li>現在値は直近の終値です（取得できない場合は最新の分析時の株価）。損切り目安は最新の分析結果の値です。</li>
+          <li>登録後に株式分割・併合があった銘柄は、株数と取得単価を自動で換算します（取得額は変わりません）。</li>
           <li>評価損益に配当・手数料・税金は含みません。</li>
         </ul>
       </div>
