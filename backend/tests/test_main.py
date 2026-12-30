@@ -1,6 +1,10 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+
+from database import get_db
 from main import app
+from rate_limiter import rate_limiter
 
 client = TestClient(app)
 
@@ -10,6 +14,41 @@ def test_health_check():
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def _override_db(db):
+    return patch.dict(app.dependency_overrides, {get_db: lambda: db})
+
+
+def test_db_health_check_queries_database():
+    """DB ヘルスチェックは実際に DB へクエリを発行する"""
+    rate_limiter.reset()
+    db = MagicMock()
+    with _override_db(db):
+        response = client.get("/api/health/db")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    db.execute.assert_called_once()
+
+
+def test_db_health_check_returns_503_when_database_is_down():
+    """DB に接続できない場合は 503 を返し、接続情報を応答に含めない"""
+    rate_limiter.reset()
+    db = MagicMock()
+    db.execute.side_effect = OperationalError("SELECT 1", {}, Exception("host=secret.example.com"))
+    with _override_db(db):
+        response = client.get("/api/health/db")
+    assert response.status_code == 503
+    assert "secret.example.com" not in response.text
+
+
+def test_db_health_check_is_rate_limited():
+    """公開エンドポイントのため、IP 単位で回数を制限する"""
+    rate_limiter.reset()
+    with _override_db(MagicMock()):
+        codes = [client.get("/api/health/db").status_code for _ in range(11)]
+    rate_limiter.reset()
+    assert codes == [200] * 10 + [429]
 
 
 def test_analyze_endpoint_success():

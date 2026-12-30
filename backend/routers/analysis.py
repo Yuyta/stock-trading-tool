@@ -1,8 +1,13 @@
 import logging
 import re
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+import db_models
 from analyzer import analyze
+from database import get_db
 from models import AnalysisResult, AnalyzeRequest, SearchResponse
 from rate_limiter import get_client_ip, rate_limiter
 
@@ -12,6 +17,28 @@ router = APIRouter(prefix="/api", tags=["analysis"])
 
 @router.get("/health")
 def health():
+    return {"status": "ok"}
+
+
+@router.get("/health/db")
+def health_db(request: Request, db: Session = Depends(get_db)):
+    """DB まで届くヘルスチェック。Supabase 無料枠の一時停止を防ぐ定期実行（GitHub Actions）から呼ばれる。"""
+    client_ip = get_client_ip(request)
+    allowed, retry_after = rate_limiter.check_and_record(f"health-db:{client_ip}", limit=10, window_seconds=60)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="リクエストが多すぎます。",
+            headers={"Retry-After": str(retry_after)},
+        )
+    try:
+        db.execute(select(db_models.User.id).limit(1)).first()
+    except SQLAlchemyError as exc:
+        logger.error("Database health check failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="データベースに接続できません",
+        ) from exc
     return {"status": "ok"}
 
 

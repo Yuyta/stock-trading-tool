@@ -62,6 +62,9 @@ backend/
   * `/api/passkeys/reauth/options`・`/api/passkeys/reauth/verify` (POST, 要ログイン・CSRF): ログイン中のユーザー自身のパスキーで本人確認し、セッションの `auth_at` を更新。
   * チャレンジは `webauthn_challenges` テーブルに保存し、有効期限（既定300秒）付き・検証時に必ず削除（使い捨て）。登録・ログインとも IP 単位で 10回/分 のレート制限。
   * 設定: `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_CHALLENGE_TTL_SECONDS`（README 参照）。本番で未設定の場合は 503 を返し、パスワードログインには影響しません。
+* **ヘルスチェック**:
+  * `/api/health` (GET): API の稼働確認。DB には接続しない。
+  * `/api/health/db` (GET): DB を1回読み取る確認。接続できない場合は 503。IP 単位で 10回/分。Supabase 無料枠の一時停止を防ぐため、GitHub Actions（`supabase-keepalive.yml`）が4時間おきに呼び出す。
 * **分析・履歴エンドポイント**:
   * `/api/analyze`: 銘柄判定の実行。
   * `/api/search`: 企業名や銘柄コードからシンボル候補を検索。

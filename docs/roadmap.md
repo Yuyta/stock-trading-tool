@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Render (Web Service Free) | 15分無通信でスリープ（復帰に数十秒）。Cron Job / Background Worker は無料不可。ファイルシステム・メモリは揮発 | 定期実行・常駐処理は不可。キャッシュはメモリ上の「あれば使う」程度に留める |
 | Vercel (Hobby) | 外部オリジンへの rewrite は応答開始まで最大120秒 | 1リクエストで多数銘柄を処理しない（一括処理はフロントから逐次呼び出し） |
-| Supabase (Free) | DB 500MB、Egress 5GB/月、1週間無操作で一時停止 | DB→Render の読み出し量を抑える。大きな JSON の一覧取得を避ける |
+| Supabase (Free) | DB 500MB、Egress 5GB/月、1週間無操作で一時停止 | DB→Render の読み出し量を抑える。大きな JSON の一覧取得を避ける。一時停止は GitHub Actions の定期アクセス（`supabase-keepalive.yml`）で防ぐ |
 
 参考: 履歴1件の `result_json` は約18KB（うち約95%がチャート用 `chart_data`）。
 
