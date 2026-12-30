@@ -111,6 +111,14 @@ npm run dev
 2. **Project Settings > Database** にて **Transaction モード (Port 6543)** の URI をコピー。
 3. パスワードを埋めて `DATABASE_URL` として控える。
 
+#### 一時停止の防止（GitHub Actions）
+Supabase の無料プランは、DB へのアクセスが少ない状態が約1週間続くとプロジェクトを一時停止します。これを防ぐため、`.github/workflows/supabase-keepalive.yml` が4時間おきに本番 API の `/api/health/db` を呼び、DB を1回読み取ります。
+
+- シークレットの設定は不要です。Render のサービス URL を変えた場合は、ワークフローの `HEALTH_URL` も変更してください。
+- 定期実行は、ワークフローが `main` にマージされてから始まります。すぐに試す場合は、GitHub の **Actions > Supabase Keepalive > Run workflow** から実行します。
+- **公開リポジトリでは、60日間リポジトリに動きがないと GitHub が定期実行を自動で無効にします。** その場合は Actions の画面で **Enable workflow** を押すと再開します。
+- 停止の約1週間前に Supabase から警告メールが届きます。届いた場合は、Actions の実行結果を確認してください。
+
 ### 1. バックエンドのデプロイ (Render)
 1. [Render](https://render.com/) で **New > Web Service** を作成。
 2. **Root Directory**: `backend` に設定。

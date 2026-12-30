@@ -12,7 +12,7 @@
 [API Server (FastAPI / Render)]
    ├── Middleware: SecurityHeaders / CORS / SlidingWindowRateLimiter / AuditLogging
    ├── Routers: auth (/api/signup, /api/login, /api/logout, /api/me, /api/user, /api/csrf)
-   │            analysis (/api/analyze, /api/search, /api/health)
+   │            analysis (/api/analyze, /api/search, /api/health, /api/health/db)
    │            history (/api/history, /api/history/{id})
    ├── Services:
    │    ├── data_fetcher.py (yfinance + J-Quants + TTL Macro Cache + Safe RSS Parser)

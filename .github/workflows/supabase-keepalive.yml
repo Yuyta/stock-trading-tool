@@ -1,0 +1,30 @@
+name: Supabase Keepalive
+
+# Supabase の無料プランは、DB へのアクセスが少ない状態が約1週間続くとプロジェクトを一時停止する。
+# 本番 API 経由で DB を定期的に読み取り、停止を防ぐ（接続文字列を GitHub に置かずに済むよう、DB へは直接つながない）。
+on:
+  schedule:
+    # 4時間おき。毎時0分は GitHub 側が混雑し、遅延・スキップされやすいため避ける
+    - cron: '23 */4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: supabase-keepalive
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Query the database through the production API
+        env:
+          HEALTH_URL: https://trade-algo-pro-api.onrender.com/api/health/db
+        run: |
+          # Render の無料枠はスリープからの復帰に1分前後かかるため、長めに待って再試行する
+          curl --fail-with-body --silent --show-error \
+            --max-time 120 --retry 4 --retry-delay 20 --retry-all-errors \
+            --output response.json "$HEALTH_URL" || { cat response.json; exit 1; }
+          cat response.json
+          grep --quiet '"status":"ok"' response.json
